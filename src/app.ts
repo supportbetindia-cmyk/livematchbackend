@@ -1,0 +1,50 @@
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import type { SendOtp } from "./auth/otp.ts";
+import { authRoutes } from "./auth/routes.ts";
+import { createSender } from "./auth/senders.ts";
+import type { Config } from "./config.ts";
+import type { Db } from "./db.ts";
+import { HttpError } from "./errors.ts";
+
+type Options = {
+  config: Config;
+  db: Db;
+  send?: SendOtp; 
+  logger?: FastifyServerOptions["logger"];
+};
+
+export async function buildApp({ config, db, send, logger = { redact: ["req.headers.authorization"] } }: Options) {
+ 
+  const app = Fastify({ logger, trustProxy: true, bodyLimit: 16 * 1024 });
+
+  await app.register(helmet);
+  await app.register(cors, { origin: config.corsOrigins });
+  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+
+  
+  app.setErrorHandler<FastifyError>((err, req, reply) => {
+    if (err instanceof HttpError) {
+      if (err.retryAfter) reply.header("retry-after", err.retryAfter);
+      return reply.code(err.status).send({ error: { code: err.code, message: err.message } });
+    }
+    if (err.validation) return reply.code(400).send({ error: { code: "invalid_request", message: err.message } });
+    if (err.statusCode && err.statusCode < 500) {
+      const code = err.statusCode === 429 ? "rate_limited" : "request_error";
+      return reply.code(err.statusCode).send({ error: { code, message: err.message } });
+    }
+    req.log.error(err);
+    return reply.code(500).send({ error: { code: "internal", message: "Something went wrong." } });
+  });
+
+  app.get("/health", async () => {
+    await db.query("SELECT 1");
+    return { ok: true };
+  });
+
+  await app.register(authRoutes, { prefix: "/v1/auth", db, config, send: send ?? createSender(app.log) });
+
+  return app;
+}

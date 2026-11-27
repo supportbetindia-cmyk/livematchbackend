@@ -1,0 +1,33 @@
+# Central API + its Postgres. Postgres has no published port at all; the API is reachable only from
+# this machine (127.0.0.1), where Caddy proxies api.livematch.co to it.
+# Deploy: docker compose up -d --build   (reads secrets from .env — see .env.example)
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: livescore
+      POSTGRES_USER: livescore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U livescore -d livescore"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://livescore:${POSTGRES_PASSWORD}@db:5432/livescore
+    ports:
+      - "127.0.0.1:${API_PORT:-3200}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
