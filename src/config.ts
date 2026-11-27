@@ -29,6 +29,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const otpSecret = secret("OTP_SECRET");
   if (jwtSecret === otpSecret) throw new Error("JWT_SECRET and OTP_SECRET must be different");
 
+  // Cricket data. The data code reads these from process.env itself (as on the website); checked here only so a
+  // misconfigured deploy fails at startup instead of on the first request.
+  required("SPORTMONKS_API_TOKEN");
+  required("FIREBASE_SERVICE_ACCOUNT"); // the Sportmonks request budget is still shared with the websites via Firebase
+  if (!env.SPORTMONKS_BUDGET_DATABASE_URL?.trim() && !env.FIREBASE_DATABASE_URL?.trim()) {
+    throw new Error("Missing required env var FIREBASE_DATABASE_URL (or SPORTMONKS_BUDGET_DATABASE_URL)");
+  }
+
   // Only console delivery exists until the email/SMS providers are added.
   const otpDelivery = env.OTP_DELIVERY ?? "console";
   if (otpDelivery !== "console") throw new Error(`Unsupported OTP_DELIVERY "${otpDelivery}"`);

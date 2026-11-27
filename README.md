@@ -1,7 +1,8 @@
 # live-score-api
 
 Central backend for the Live Score websites and mobile app, served at `https://api.livematch.co`.
-One Fastify service + one Postgres. Phase 1: passwordless sign-in with one-time codes (email or SMS).
+One Fastify service + one Postgres. Passwordless sign-in with one-time codes (email or SMS), and the cricket data
+(Sportmonks) that used to be fetched by each website separately.
 
 ## Endpoints
 
@@ -14,7 +15,21 @@ One Fastify service + one Postgres. Phase 1: passwordless sign-in with one-time 
 | POST | `/v1/auth/logout` | `{ refreshToken }` | 204 |
 | GET | `/v1/auth/me` | `Authorization: Bearer <accessToken>` | `{ user }` |
 
-Errors are always `{ error: { code, message } }`.
+Cricket data (same paths and response shapes as the websites' `/api/v1`, cached in memory with the same timings):
+
+| Path | Returns |
+|---|---|
+| `/v1/matches` | `{ live, upcoming, recent }` |
+| `/v1/match/:id` | `{ match, scorecard, info, commentary }` |
+| `/v1/series`, `/v1/series/:id` | series list; `{ matches: { info, matchList }, pointsTable }` |
+| `/v1/teams`, `/v1/teams/:id` | teams; `{ team, matches }` |
+| `/v1/players/:id` | player profile |
+| `/v1/rankings` | ICC rankings |
+| `/v1/stats?season=` | `{ leagues, seasonId, players }` |
+| `/v1/news?lang=en\|hi`, `/v1/news/:slug` | news feed; one of our articles |
+
+Errors are always `{ error: { code, message } }`. A provider problem (outage, request budget used up) is a 503
+`data_unavailable` with `Retry-After`.
 
 **Tokens:** the access token is a 15-minute JWT. The refresh token lasts 60 days (renewed on each use) and is
 **single-use**: every refresh returns a new one, and replaying an old one ends that session. Clients must keep

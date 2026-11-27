@@ -6,6 +6,7 @@ import type { SendOtp } from "./auth/otp.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { createSender } from "./auth/senders.ts";
 import type { Config } from "./config.ts";
+import { cricketRoutes } from "./cricket/routes.ts";
 import type { Db } from "./db.ts";
 import { HttpError } from "./errors.ts";
 
@@ -22,7 +23,9 @@ export async function buildApp({ config, db, send, logger = { redact: ["req.head
 
   await app.register(helmet);
   await app.register(cors, { origin: config.corsOrigins });
-  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+  // Generous per-IP limit: mobile carriers put many users behind one IP, and cached data is cheap to serve.
+  // The sign-in endpoints have their own much stricter limit.
+  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
 
   
   app.setErrorHandler<FastifyError>((err, req, reply) => {
@@ -45,6 +48,7 @@ export async function buildApp({ config, db, send, logger = { redact: ["req.head
   });
 
   await app.register(authRoutes, { prefix: "/v1/auth", db, config, send: send ?? createSender(app.log) });
+  await app.register(cricketRoutes, { prefix: "/v1" });
 
   return app;
 }

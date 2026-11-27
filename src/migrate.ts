@@ -2,9 +2,9 @@ import { readdir, readFile } from "node:fs/promises";
 import { createDb, tx, type Db } from "./db.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
+ 
 
-// Applies migrations/*.sql in name order, each exactly once, each in its own transaction.
-// ponytail: no cross-instance lock — fine for one API container; add pg_advisory_lock if you ever run several.
+
 export async function migrate(db: Db, log: (msg: string) => void = console.log) {
   await db.query("CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
   const applied = new Set((await db.query<{ name: string }>("SELECT name FROM schema_migrations")).rows.map((r) => r.name));
