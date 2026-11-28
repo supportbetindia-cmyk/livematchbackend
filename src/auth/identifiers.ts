@@ -1,7 +1,7 @@
 import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
 import { HttpError } from "../errors.ts";
 
-export type Channel = "email" | "sms";
+export type Channel = "email" | "sms" | "whatsapp"; // sms and whatsapp both verify a phone number
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

@@ -1,8 +1,10 @@
 import type { CountryCode } from "libphonenumber-js";
+import type { WhatsAppConfig } from "./auth/senders.ts";
 import type { SocialConfig } from "./auth/social.ts";
 
 export type Config = {
   social?: SocialConfig; // Google / Facebook / Apple sign-in; each provider stays off until its ids are set
+  whatsapp?: WhatsAppConfig; // WhatsApp code delivery via CPXBOAT; off (codes only logged) until the key is set
   port: number;
   databaseUrl: string;
   dbPoolMax: number;
@@ -49,7 +51,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const facebookAppSecret = env.FACEBOOK_APP_SECRET?.trim() || undefined;
   if (!facebookAppId !== !facebookAppSecret) throw new Error("Set both FACEBOOK_APP_ID and FACEBOOK_APP_SECRET, or neither");
 
+  // WhatsApp codes via CPXBOAT (optional): the API key and the approved Authentication template's name.
+  const cpxboatKey = env.CPXBOAT_API_KEY?.trim();
+  const whatsapp = cpxboatKey
+    ? {
+        apiKey: cpxboatKey,
+        template: required("CPXBOAT_WHATSAPP_TEMPLATE"),
+        language: env.CPXBOAT_WHATSAPP_LANGUAGE?.trim() || "en",
+        sender: env.CPXBOAT_SENDER_NUMBER?.trim() || undefined,
+      }
+    : undefined;
+
   return {
+    whatsapp,
     social: { googleClientIds: list("GOOGLE_CLIENT_IDS"), appleAudiences: list("APPLE_AUDIENCES"), facebookAppId, facebookAppSecret },
     internalApiKey,
     port: Number(env.PORT ?? 3000),

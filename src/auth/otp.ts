@@ -11,16 +11,12 @@ const MAX_SENDS_PER_IP_PER_HOUR = 20;
 
 export type SendOtp = (channel: Channel, to: string, code: string) => Promise<void>;
 
-// The code is bound to its channel + identifier, so a code for one address can't be used for another.
 const hashCode = (secret: string, channel: Channel, identifier: string, code: string) =>
   createHmac("sha256", secret).update(`${channel}:${identifier}:${code}`).digest("hex");
 
 const sameHex = (a: string, b: string) =>
   a.length === b.length && timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 
-// Creates a new 6-digit code and sends it. Throws 429 when the identifier or IP is over its limits.
-// ponytail: limits are read-then-insert, so two simultaneous requests can both slip past the cooldown;
-// harmless here (one extra code), use an advisory lock per identifier if that ever matters.
 export async function requestOtp(db: Db, otpSecret: string, send: SendOtp, channel: Channel, identifier: string, ip: string) {
   const { rows: [usage] } = await db.query<{ per_identifier: number; per_ip: number; since_last: number | null }>(
     `SELECT count(*) FILTER (WHERE identifier = $1)::int AS per_identifier,

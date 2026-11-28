@@ -137,3 +137,13 @@ test("a code locks after 5 wrong attempts", async () => {
   const afterLock = await c.post("/v1/auth/otp/verify", { channel: "email", identifier: "lock@example.com", code: good });
   assert.equal(afterLock.json().error.code, "otp_invalid");
 });
+
+test("WhatsApp sign-in: phone normalized, and the same number by SMS is the same account", async () => {
+  const viaWhatsApp = await signIn("10.0.0.6", "whatsapp", "98765 11111");
+  assert.equal(viaWhatsApp.user.phone, "+919876511111");
+  assert.equal(sent.at(-1)!.channel, "whatsapp");
+  // Backdate so the per-number 60s resend cooldown doesn't block the SMS request.
+  await db.query("UPDATE otp_challenges SET created_at = now() - interval '2 minutes' WHERE identifier = '+919876511111'");
+  const viaSms = await signIn("10.0.0.6", "sms", "+91 98765 11111");
+  assert.equal(viaSms.user.id, viaWhatsApp.user.id);
+});

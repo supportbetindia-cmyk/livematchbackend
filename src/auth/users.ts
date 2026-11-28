@@ -8,13 +8,15 @@ const COLUMNS = `id, email, phone, name, avatar_url AS "avatarUrl", created_at A
 
 // Finds the account for a just-verified email/phone, creating it on first sign-in.
 // The column comes from this fixed map, never from user input.
+const UPSERT_PHONE = `INSERT INTO users (phone, phone_verified_at) VALUES ($1, now())
+        ON CONFLICT (phone) DO UPDATE SET phone_verified_at = coalesce(users.phone_verified_at, now()), updated_at = now()
+        RETURNING ${COLUMNS}`;
 const UPSERT: Record<Channel, string> = {
   email: `INSERT INTO users (email, email_verified_at) VALUES ($1, now())
           ON CONFLICT (email) DO UPDATE SET email_verified_at = coalesce(users.email_verified_at, now()), updated_at = now()
           RETURNING ${COLUMNS}`,
-  sms: `INSERT INTO users (phone, phone_verified_at) VALUES ($1, now())
-        ON CONFLICT (phone) DO UPDATE SET phone_verified_at = coalesce(users.phone_verified_at, now()), updated_at = now()
-        RETURNING ${COLUMNS}`,
+  sms: UPSERT_PHONE,
+  whatsapp: UPSERT_PHONE, // same number by SMS or WhatsApp = same account
 };
 
 export async function upsertVerifiedUser(db: Db, channel: Channel, identifier: string): Promise<User> {

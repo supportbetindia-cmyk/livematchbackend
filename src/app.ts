@@ -28,9 +28,8 @@ export async function buildApp({ config, db, send, live, verifiers, logger = { r
 
   await app.register(helmet);
   await app.register(cors, { origin: config.corsOrigins });
-  // Generous per-IP limit: mobile carriers put many users behind one IP, and cached data is cheap to serve.
-  // The sign-in endpoints have their own much stricter limit. Our own website servers (one IP for all their
-  // visitors) skip it by sending the shared internal key.
+
+  
   const internalKey = config.internalApiKey ? Buffer.from(config.internalApiKey) : undefined;
   const isInternal = (req: FastifyRequest) => {
     const sent = req.headers["x-internal-key"];
@@ -64,7 +63,7 @@ export async function buildApp({ config, db, send, live, verifiers, logger = { r
     prefix: "/v1/auth",
     db,
     config,
-    send: send ?? createSender(app.log),
+    send: send ?? createSender(app.log, config.whatsapp),
     verifiers: verifiers ?? createVerifiers(config.social ?? {}),
   });
   await app.register(cricketRoutes, { prefix: "/v1", live });

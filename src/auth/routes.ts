@@ -10,7 +10,7 @@ import { findOrCreateSocialUser, getUser, upsertVerifiedUser } from "./users.ts"
 
 export type AuthOptions = { db: Db; config: Config; send: SendOtp; verifiers: Verifiers };
 
-const channel = { type: "string", enum: ["email", "sms"] } as const;
+const channel = { type: "string", enum: ["email", "sms", "whatsapp"] } as const;
 const identifier = { type: "string", minLength: 3, maxLength: 254 } as const;
 const refreshBody = {
   type: "object",
