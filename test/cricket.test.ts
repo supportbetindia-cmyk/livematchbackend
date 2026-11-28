@@ -35,9 +35,29 @@ test("a provider failure becomes 503 data_unavailable with Retry-After", async (
 });
 
 test("bad ids are 404 without calling the provider", async () => {
-  for (const url of ["/v1/match/abc", "/v1/series/12345678901", "/v1/players/-1", "/v1/news/not%20a%20slug"]) {
+  for (const url of [
+    "/v1/match/abc",
+    "/v1/series/12345678901",
+    "/v1/players/-1",
+    "/v1/news/not%20a%20slug",
+    "/v1/seasons/abc/stats",
+    "/v1/teams/x/results",
+    "/v1/h2h/1/abc",
+  ]) {
     const res = await get(url);
     assert.equal(res.statusCode, 404, url);
     assert.equal(res.json().error.code, "not_found", url);
   }
+});
+
+test("our own servers skip the per-IP rate limit only with the exact internal key", async () => {
+  const key = "k".repeat(40);
+  const internal = await buildApp({ config: { ...config, internalApiKey: key }, db: {} as Db, logger: false });
+  const limited = async (headers: Record<string, string>) =>
+    "x-ratelimit-limit" in (await internal.inject({ method: "GET", url: "/v1/news/not%20a%20slug", headers })).headers;
+  assert.equal(await limited({ "x-internal-key": key }), false);
+  assert.equal(await limited({}), true);
+  assert.equal(await limited({ "x-internal-key": key.slice(1) }), true);
+  assert.equal(await limited({ "x-internal-key": "x".repeat(40) }), true);
+  await internal.close();
 });

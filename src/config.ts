@@ -9,6 +9,7 @@ export type Config = {
   corsOrigins: string[];
   defaultCountry: CountryCode;
   otpDelivery: "console";
+  internalApiKey?: string; // our own website servers send it in x-internal-key to skip the per-IP rate limit
 };
 
 // Read and validate all settings once at startup, so a bad deploy fails immediately
@@ -41,7 +42,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const otpDelivery = env.OTP_DELIVERY ?? "console";
   if (otpDelivery !== "console") throw new Error(`Unsupported OTP_DELIVERY "${otpDelivery}"`);
 
+  // Optional. A website server sends all its visitors' requests from one IP, which the per-IP limit would throttle.
+  const internalApiKey = env.INTERNAL_API_KEY?.trim() ? secret("INTERNAL_API_KEY") : undefined;
+
   return {
+    internalApiKey,
     port: Number(env.PORT ?? 3000),
     databaseUrl: required("DATABASE_URL"),
     dbPoolMax: Number(env.DB_POOL_MAX ?? 10),

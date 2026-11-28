@@ -54,6 +54,14 @@ export async function cricketRoutes(app: FastifyInstance) {
     return { leagues, seasonId: seasonId ?? null, players };
   });
 
+  // --- Used by the websites (their pages need these pieces separately) ---
+  app.get("/fixtures", async () => data.getMatches()); // every match in the -4..+21 day window
+  app.get("/live", async () => data.getCurrentMatches());
+  app.get("/leagues", async () => data.getLeagues());
+  app.get<ById>("/seasons/:id/stats", async (req) => data.getSeasonStats(req.params.id)); // { season, players }
+  app.get<ById>("/teams/:id/results", async (req) => data.getRecentMatches(req.params.id));
+  app.get<{ Params: { a: string; b: string } }>("/h2h/:a/:b", async (req) => data.getHeadToHead(req.params.a, req.params.b));
+
   app.get<{ Querystring: { lang?: string } }>("/news", async (req) => getNews(langOf(req.query)));
 
   app.get<{ Params: { slug: string }; Querystring: { lang?: string } }>("/news/:slug", async (req) => {

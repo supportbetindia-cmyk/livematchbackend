@@ -1,7 +1,4 @@
-// News = external RSS feeds + our own articles from Sanity, merged newest-first.
-// The website's src/lib/news.ts with Next.js caching replaced by the API cache.
-// ponytail: the website expires Sanity content instantly through a publish webhook; here a new or edited article
-// shows within 10 minutes. Point the Sanity webhook at the API if that ever matters.
+
 import Parser from "rss-parser";
 import { cached, LIFE } from "./cache.ts";
 
@@ -46,7 +43,7 @@ function getFeed(source: string, url: string): Promise<NewsItem[]> {
   return cached(
     `feed:${url}`,
     async () => {
-      // 5s limit: a slow publisher is skipped instead of holding up the other feeds.
+    
       const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 LiveScore" }, signal: AbortSignal.timeout(5000) });
       if (!res.ok) throw new Error(`${source} feed: HTTP ${res.status}`);
       const feed = await parser.parseString(await res.text());

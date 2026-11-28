@@ -27,6 +27,8 @@ Cricket data (same paths and response shapes as the websites' `/api/v1`, cached 
 | `/v1/rankings` | ICC rankings |
 | `/v1/stats?season=` | `{ leagues, seasonId, players }` |
 | `/v1/news?lang=en\|hi`, `/v1/news/:slug` | news feed; one of our articles |
+| `/v1/fixtures`, `/v1/live`, `/v1/leagues` | all matches in the window; live matches; leagues (used by the websites) |
+| `/v1/seasons/:id/stats`, `/v1/teams/:id/results`, `/v1/h2h/:a/:b` | season leaderboard; team form; head-to-head (used by the websites) |
 
 Errors are always `{ error: { code, message } }`. A provider problem (outage, request budget used up) is a 503
 `data_unavailable` with `Retry-After`.

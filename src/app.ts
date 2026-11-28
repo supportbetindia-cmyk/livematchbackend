@@ -1,7 +1,8 @@
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import { timingSafeEqual } from "node:crypto";
+import Fastify, { type FastifyError, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { SendOtp } from "./auth/otp.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { createSender } from "./auth/senders.ts";
@@ -17,15 +18,23 @@ type Options = {
   logger?: FastifyServerOptions["logger"];
 };
 
-export async function buildApp({ config, db, send, logger = { redact: ["req.headers.authorization"] } }: Options) {
+export async function buildApp({ config, db, send, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
  
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 16 * 1024 });
 
   await app.register(helmet);
   await app.register(cors, { origin: config.corsOrigins });
   // Generous per-IP limit: mobile carriers put many users behind one IP, and cached data is cheap to serve.
-  // The sign-in endpoints have their own much stricter limit.
-  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
+  // The sign-in endpoints have their own much stricter limit. Our own website servers (one IP for all their
+  // visitors) skip it by sending the shared internal key.
+  const internalKey = config.internalApiKey ? Buffer.from(config.internalApiKey) : undefined;
+  const isInternal = (req: FastifyRequest) => {
+    const sent = req.headers["x-internal-key"];
+    if (!internalKey || typeof sent !== "string") return false;
+    const given = Buffer.from(sent);
+    return given.length === internalKey.length && timingSafeEqual(given, internalKey);
+  };
+  await app.register(rateLimit, { max: 600, timeWindow: "1 minute", allowList: (req) => isInternal(req) });
 
   
   app.setErrorHandler<FastifyError>((err, req, reply) => {
