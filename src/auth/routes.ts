@@ -4,10 +4,11 @@ import type { Db } from "../db.ts";
 import { HttpError } from "../errors.ts";
 import { normalizeIdentifier, type Channel } from "./identifiers.ts";
 import { OTP_TTL_SECONDS, RESEND_COOLDOWN_SECONDS, requestOtp, verifyOtp, type SendOtp } from "./otp.ts";
+import type { SocialBody, Verifiers } from "./social.ts";
 import { createSession, refreshSession, revokeSession, signingKey, verifyAccessToken } from "./tokens.ts";
-import { getUser, upsertVerifiedUser } from "./users.ts";
+import { findOrCreateSocialUser, getUser, upsertVerifiedUser } from "./users.ts";
 
-export type AuthOptions = { db: Db; config: Config; send: SendOtp };
+export type AuthOptions = { db: Db; config: Config; send: SendOtp; verifiers: Verifiers };
 
 const channel = { type: "string", enum: ["email", "sms"] } as const;
 const identifier = { type: "string", minLength: 3, maxLength: 254 } as const;
@@ -20,7 +21,7 @@ const refreshBody = {
 const strict = { rateLimit: { max: 10, timeWindow: "1 minute" } };
 
 // Mounted at /v1/auth.
-export async function authRoutes(app: FastifyInstance, { db, config, send }: AuthOptions) {
+export async function authRoutes(app: FastifyInstance, { db, config, send, verifiers }: AuthOptions) {
   const key = signingKey(config.jwtSecret);
   const meta = (req: FastifyRequest) => ({ ip: req.ip, userAgent: req.headers["user-agent"] });
 
@@ -56,6 +57,25 @@ export async function authRoutes(app: FastifyInstance, { db, config, send }: Aut
       return { ...(await createSession(db, key, user.id, meta(req))), user };
     },
   );
+
+  // Sign in with Google / Facebook / Apple. The app sends the provider's token (Google/Apple: idToken; Facebook:
+  // accessToken, or idToken from iOS Limited Login; Apple: also the name, which Apple only gives on first sign-in).
+  // The account is created on first sign-in. Same response as /otp/verify.
+  const socialBody = {
+    type: "object",
+    properties: {
+      idToken: { type: "string", minLength: 1, maxLength: 8192 },
+      accessToken: { type: "string", minLength: 1, maxLength: 4096 },
+      name: { type: "string", maxLength: 100 },
+    },
+  } as const;
+  for (const provider of ["google", "facebook", "apple"] as const) {
+    app.post<{ Body: SocialBody }>(`/${provider}`, { config: strict, schema: { body: socialBody } }, async (req) => {
+      const profile = await verifiers[provider](req.body);
+      const user = await findOrCreateSocialUser(db, profile);
+      return { ...(await createSession(db, key, user.id, meta(req))), user };
+    });
+  }
 
   app.post<{ Body: { refreshToken: string } }>("/refresh", { schema: { body: refreshBody } }, async (req) =>
     refreshSession(db, key, req.body.refreshToken, meta(req)),

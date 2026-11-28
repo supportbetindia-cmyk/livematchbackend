@@ -11,6 +11,8 @@ One Fastify service + one Postgres. Passwordless sign-in with one-time codes (em
 | GET | `/health` | | `{ ok: true }` |
 | POST | `/v1/auth/otp/request` | `{ channel: "email" \| "sms", identifier }` | 202 `{ sent, expiresIn, resendIn }` |
 | POST | `/v1/auth/otp/verify` | `{ channel, identifier, code }` | `{ accessToken, refreshToken, expiresIn, user }` |
+| POST | `/v1/auth/google`, `/v1/auth/apple` | `{ idToken }` (Apple: also `name` on first sign-in) | `{ accessToken, refreshToken, expiresIn, user }` |
+| POST | `/v1/auth/facebook` | `{ accessToken }` or `{ idToken }` (iOS Limited Login) | same |
 | POST | `/v1/auth/refresh` | `{ refreshToken }` | new `{ accessToken, refreshToken, expiresIn }` |
 | POST | `/v1/auth/logout` | `{ refreshToken }` | 204 |
 | GET | `/v1/auth/me` | `Authorization: Bearer <accessToken>` | `{ user }` |

@@ -1,7 +1,3 @@
-// Sportmonks Cricket API v2 client: fetches raw data and maps it to our own types, so callers never see
-// Sportmonks shapes. Originally copied from the website's src/lib/provider.ts; since phase 3 this API is the only
-// thing that calls Sportmonks.
-
 import { limits, type RequestSource } from "./limits.ts";
 const oversToBalls = (o: number) => Math.floor(o) * 6 + Math.round((o % 1) * 10);
 
@@ -10,11 +6,11 @@ export type TeamInfo = { id?: string; name: string; shortname?: string; img?: st
 export type Match = {
   id: string;
   name: string;
-  matchType: string; // "t20" | "odi" | "test"
+  matchType: string; 
   status: string;
   venue: string;
   date: string;
-  dateTimeGMT: string; // UTC, no "Z" (formatDate adds it)
+  dateTimeGMT: string; 
   teams: string[];
   teamInfo?: TeamInfo[];
   score?: Score[];
@@ -22,12 +18,12 @@ export type Match = {
   matchStarted: boolean;
   matchEnded: boolean;
   seriesName?: string;
-  winnerId?: string; // team id of the winner; unset for no result / not finished
-  maxOvers?: number; // overs per innings (rain-reduced if so); unset for Tests
-  target?: number; // only when rain rules set one; otherwise first innings + 1
-  now?: LiveNow; // live matches only
+  winnerId?: string; 
+  maxOvers?: number; 
+  target?: number; 
+  now?: LiveNow;
 };
-// Who is batting and bowling right now. Pushed by the live worker on every change, like the score.
+
 export type LiveNow = {
   batters: { id?: string; name: string; r: number; b: number; fours: number; sixes: number }[];
   bowler?: { id?: string; name: string; o: number; m: number; r: number; w: number };
@@ -40,10 +36,10 @@ export type Scorecard = {
   batting: { batsman: { name: string; id?: string }; "dismissal-text"?: string; r: number; b: number; "4s": number; "6s": number; sr: number }[];
   bowling: { bowler: { name: string; id?: string }; o: number; m: number; r: number; w: number; eco: number }[];
   fow?: { wicket: number; score: number; over: number; name: string }[];
-  partnerships?: Partnership[]; // last one may be unbroken
+  partnerships?: Partnership[]; 
 }[];
-// A stand between two batters. `batsmen` is each one's own runs/balls in the stand (for the split bar); the
-// partnership `runs` also includes extras, so the two batsmen's runs can sum to slightly less than `runs`.
+
+
 export type Partnership = { runs: number; balls: number; batsmen: { name: string; runs: number; balls: number }[] };
 export type LineupPlayer = { id: string; name: string; img?: string; role?: string; captain: boolean; keeper: boolean };
 export type MatchInfo = {
@@ -52,10 +48,10 @@ export type MatchInfo = {
   lineups: { team: string; players: LineupPlayer[]; bench: LineupPlayer[] }[]; // empty until the teams are announced
   lastOver?: { over: number; balls: string[] }; // latest over: "1", "4", "W", "wd", "nb+1", "1lb"
 };
-// One delivery, for the Commentary tab. Oldest first; the UI reverses for the "Live" feed and groups for "Over".
+
 export type BallEvent = {
-  inning: string; // innings label, matches the scorecard
-  over: number; // 1-based over this ball belongs to
+  inning: string; 
+  over: number; 
   label: string; // "4", "W", "wd", "1lb"… (same chips as the live panel)
   runs: number; // total runs off the ball, extras included
   wicket: boolean;

@@ -1,6 +1,8 @@
 import type { CountryCode } from "libphonenumber-js";
+import type { SocialConfig } from "./auth/social.ts";
 
 export type Config = {
+  social?: SocialConfig; // Google / Facebook / Apple sign-in; each provider stays off until its ids are set
   port: number;
   databaseUrl: string;
   dbPoolMax: number;
@@ -41,7 +43,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // Optional. A website server sends all its visitors' requests from one IP, which the per-IP limit would throttle.
   const internalApiKey = env.INTERNAL_API_KEY?.trim() ? secret("INTERNAL_API_KEY") : undefined;
 
+  // Social sign-in (all optional): a provider's endpoint answers 503 "not set up" until its ids are here.
+  const list = (name: string) => (env[name] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const facebookAppId = env.FACEBOOK_APP_ID?.trim() || undefined;
+  const facebookAppSecret = env.FACEBOOK_APP_SECRET?.trim() || undefined;
+  if (!facebookAppId !== !facebookAppSecret) throw new Error("Set both FACEBOOK_APP_ID and FACEBOOK_APP_SECRET, or neither");
+
   return {
+    social: { googleClientIds: list("GOOGLE_CLIENT_IDS"), appleAudiences: list("APPLE_AUDIENCES"), facebookAppId, facebookAppSecret },
     internalApiKey,
     port: Number(env.PORT ?? 3000),
     databaseUrl: required("DATABASE_URL"),

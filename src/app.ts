@@ -6,6 +6,7 @@ import Fastify, { type FastifyError, type FastifyRequest, type FastifyServerOpti
 import type { SendOtp } from "./auth/otp.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { createSender } from "./auth/senders.ts";
+import { createVerifiers, type Verifiers } from "./auth/social.ts";
 import type { Config } from "./config.ts";
 import type { LiveHub } from "./cricket/live.ts";
 import { cricketRoutes } from "./cricket/routes.ts";
@@ -18,9 +19,10 @@ type Options = {
   send?: SendOtp;
   logger?: FastifyServerOptions["logger"];
   live?: LiveHub; // server.ts starts the real one; without it /v1/live/stream answers 503
+  verifiers?: Verifiers; // tests pass fakes; otherwise the real Google/Facebook/Apple checks
 };
 
-export async function buildApp({ config, db, send, live, logger ={ redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
+export async function buildApp({ config, db, send, live, verifiers, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
  
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 16 * 1024 });
 
@@ -58,7 +60,13 @@ export async function buildApp({ config, db, send, live, logger ={ redact: ["req
     return { ok: true };
   });
 
-  await app.register(authRoutes, { prefix: "/v1/auth", db, config, send: send ?? createSender(app.log) });
+  await app.register(authRoutes, {
+    prefix: "/v1/auth",
+    db,
+    config,
+    send: send ?? createSender(app.log),
+    verifiers: verifiers ?? createVerifiers(config.social ?? {}),
+  });
   await app.register(cricketRoutes, { prefix: "/v1", live });
 
   return app;
