@@ -7,6 +7,7 @@ import type { SendOtp } from "./auth/otp.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { createSender } from "./auth/senders.ts";
 import type { Config } from "./config.ts";
+import type { LiveHub } from "./cricket/live.ts";
 import { cricketRoutes } from "./cricket/routes.ts";
 import type { Db } from "./db.ts";
 import { HttpError } from "./errors.ts";
@@ -14,11 +15,12 @@ import { HttpError } from "./errors.ts";
 type Options = {
   config: Config;
   db: Db;
-  send?: SendOtp; 
+  send?: SendOtp;
   logger?: FastifyServerOptions["logger"];
+  live?: LiveHub; // server.ts starts the real one; without it /v1/live/stream answers 503
 };
 
-export async function buildApp({ config, db, send, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
+export async function buildApp({ config, db, send, live, logger ={ redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
  
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 16 * 1024 });
 
@@ -57,7 +59,7 @@ export async function buildApp({ config, db, send, logger = { redact: ["req.head
   });
 
   await app.register(authRoutes, { prefix: "/v1/auth", db, config, send: send ?? createSender(app.log) });
-  await app.register(cricketRoutes, { prefix: "/v1" });
+  await app.register(cricketRoutes, { prefix: "/v1", live });
 
   return app;
 }

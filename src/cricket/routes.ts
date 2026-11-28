@@ -1,6 +1,8 @@
 import type { FastifyError, FastifyInstance } from "fastify";
 import { HttpError } from "../errors.ts";
+import type { ServerResponse } from "node:http";
 import * as data from "./data.ts";
+import type { LiveHub, Send } from "./live.ts";
 import { getArticle, getNews } from "./news.ts";
 
 const LANGS = ["en", "hi"];
@@ -10,7 +12,7 @@ const notFound = () => new HttpError(404, "not_found", "Not found.");
 type ById = { Params: { id: string } };
 
 // Mounted at /v1. Same paths and response shapes as the website's /api/v1, so clients only change the base URL.
-export async function cricketRoutes(app: FastifyInstance) {
+export async function cricketRoutes(app: FastifyInstance, { live }: { live?: LiveHub }) {
   // Provider trouble (outage, timeout, request budget used up) becomes a 503 that clients treat as "try again".
   // Anything already meant for the client goes on to the app's error handler unchanged.
   app.setErrorHandler<FastifyError>((err, req) => {
@@ -52,6 +54,36 @@ export async function cricketRoutes(app: FastifyInstance) {
     const seasonId = requested && leagues.some((l) => l.seasonId === requested) ? requested : featured?.seasonId;
     const players = seasonId ? (await data.getSeasonStats(seasonId)).players : [];
     return { leagues, seasonId: seasonId ?? null, players };
+  });
+
+  // Live scores as Server-Sent Events: the current state on connect, then each change.
+  // Browsers reconnect by themselves (EventSource) and get a fresh snapshot.
+  const streams = new Set<ServerResponse>();
+  // preClose, not onClose: onClose runs only after the server has stopped, and the server waits for these
+  // open streams, so ending them there would deadlock every shutdown.
+  app.addHook("preClose", async () => {
+    for (const res of streams) res.end();
+  });
+  app.get("/live/stream", (req, reply) => {
+    if (!live) throw new HttpError(503, "live_unavailable", "Live updates are not running.");
+    reply.hijack();
+    const res = reply.raw;
+    // CORS and security headers the plugins already set on the reply.
+    for (const [name, value] of Object.entries(reply.getHeaders())) if (value !== undefined) res.setHeader(name, value);
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+    });
+    const send: Send = (event, payload) => void res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    const unsubscribe = live.subscribe(send);
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 25_000); // keeps proxies from closing it
+    streams.add(res);
+    req.raw.on("close", () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      streams.delete(res);
+    });
   });
 
   // --- Used by the websites (their pages need these pieces separately) ---
