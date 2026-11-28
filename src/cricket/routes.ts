@@ -13,7 +13,7 @@ type ById = { Params: { id: string } };
 
 // Mounted at /v1. Same paths and response shapes as the website's /api/v1, so clients only change the base URL.
 export async function cricketRoutes(app: FastifyInstance, { live }: { live?: LiveHub }) {
-  // Provider trouble (outage, timeout, request budget used up) becomes a 503 that clients treat as "try again".
+  // Provider trouble (outage, timeout, allowance used up) becomes a 503 that clients treat as "try again".
   // Anything already meant for the client goes on to the app's error handler unchanged.
   app.setErrorHandler<FastifyError>((err, req) => {
     if (err instanceof HttpError || err.validation || (err.statusCode && err.statusCode < 500)) throw err;

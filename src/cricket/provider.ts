@@ -1,8 +1,8 @@
 // Sportmonks Cricket API v2 client: fetches raw data and maps it to our own types, so callers never see
-// Sportmonks shapes. Copied from the website (src/lib/provider.ts) in phase 2 of the central API; the website's
-// copy is deleted in phase 3, when the websites read from this API instead of calling Sportmonks themselves.
+// Sportmonks shapes. Originally copied from the website's src/lib/provider.ts; since phase 3 this API is the only
+// thing that calls Sportmonks.
 
-import { reserveProviderRequest, type RequestSource } from "./budget.ts";
+import { limits, type RequestSource } from "./limits.ts";
 const oversToBalls = (o: number) => Math.floor(o) * 6 + Math.round((o % 1) * 10);
 
 export type Score = { r: number; w: number; o: number; inning: string };
@@ -80,12 +80,14 @@ type SmResponse = { data: unknown; meta?: { last_page?: number } };
 // costs one request ever, not one per visit.
 export class NotFound extends Error {}
 
-// One API call (counted against the shared request budget).
+// One API call, kept inside Sportmonks' limits (see limits.ts). Endpoints are counted by their first path segment:
+// "fixtures/123" counts as "fixtures".
 async function smResponse(path: string, params: Record<string, string>, source: RequestSource): Promise<SmResponse> {
   const token = process.env.SPORTMONKS_API_TOKEN;
   if (!token) throw new Error("SPORTMONKS_API_TOKEN is not set (see .env.example)");
-  await reserveProviderRequest(source);
+  limits.before(path.split("/")[0], source);
   const res = await fetch(`${BASE}/${path}?${new URLSearchParams({ api_token: token, ...params })}`, { signal: AbortSignal.timeout(10000) });
+  limits.after(res);
   if (res.status === 404) throw new NotFound(`Sportmonks ${path}: not found`);
   // Read as text and parse ourselves: an empty or non-JSON body (a brief outage, a gateway error, a dropped
   // connection) would make res.json() throw an unhandled SyntaxError and 500 the page. Turn it into a normal
@@ -106,7 +108,7 @@ async function sm<T>(path: string, params: Record<string, string> = {}, source: 
 }
 
 // Lists are paged, at most 100 items per page. Page 1 tells how many pages there are; the rest load in parallel.
-// ponytail: capped at MAX_PAGES (1,000 items, 10 requests) so one list can't drain the request budget.
+// ponytail: capped at MAX_PAGES (1,000 items, 10 requests) so one list can't drain the Sportmonks allowance.
 export const MAX_PAGES = 10;
 async function smAll<T extends { id: number }>(path: string, params: Record<string, string>, source: RequestSource = "web"): Promise<T[]> {
   const query = { ...params, per_page: "100" };
@@ -158,7 +160,7 @@ type SmFixture = {
 };
 
 const BASIC = "localteam,visitorteam,runs,venue,league,season";
-// Live list: + who is batting/bowling now (~20 KB per live match; the worker pushes it to Firebase).
+// Live list: + who is batting/bowling now (~20 KB per live match; the live stream sends it to clients).
 const LIVE = `${BASIC},batting.batsman,bowling.bowler`;
 // balls (~300 KB a match) only feed the "this over" strip; the mapped result keeps just that over.
 const SCORECARD = `${BASIC},batting.batsman,batting.result,batting.catchstump,batting.bowler,batting.runoutby,bowling.bowler,lineup,manofmatch,balls`;

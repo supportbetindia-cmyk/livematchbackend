@@ -9,8 +9,8 @@ const config = loadConfig();
 const db = createDb(config.databaseUrl, config.dbPoolMax);
 await migrate(db);
 
-// Live scores: same cadence as the websites' old live-worker (5s while live, 120s otherwise), counted against the
-// worker's share of the Sportmonks budget.
+// Live scores: same cadence as the websites' old live-worker (5s while live, 120s otherwise), with
+// live-score priority in the Sportmonks limits (see cricket/limits.ts).
 const live = createLiveHub({
   fetchLive: () => fetchLive("worker"),
   liveSeconds: Math.max(5, Number(process.env.LIVE_POLL_SECONDS) || 5),

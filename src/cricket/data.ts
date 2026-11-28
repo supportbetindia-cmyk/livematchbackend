@@ -14,7 +14,7 @@ function validId(id: string) {
 // An unknown id is cached as null, so a made-up id costs one provider request ever. Other errors still throw.
 const orNull = <T>(promise: Promise<T>) => promise.catch((e) => (e instanceof p.NotFound ? null : Promise.reject(e)));
 
-// Caps provider lookups of ids we don't list ourselves (cache misses only), so trying ids can't drain the budget.
+// Caps provider lookups of ids we don't list ourselves (cache misses only), so trying ids can't drain the Sportmonks allowance.
 // ponytail: per process, resets on restart.
 const UNLISTED_PER_HOUR = 100;
 let unlistedHour = -1;
