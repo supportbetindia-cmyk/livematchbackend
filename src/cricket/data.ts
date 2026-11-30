@@ -95,7 +95,7 @@ export async function getMatchDetail(id: string) {
       if (!listed.some((m) => m.id === key)) checkUnlisted();
       return orNull(p.fetchMatchDetail(key));
     },
-    (d) => (!d || d.match.matchEnded ? LIFE.days : d.match.matchStarted ? LIFE.live : LIFE.tenMinutes),
+    (d) => (!d || d.match.matchEnded ? LIFE.days : d.match.matchStarted ? LIFE.liveMatch : LIFE.tenMinutes),
   );
   if (!detail) throw notFound();
   return detail;

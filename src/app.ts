@@ -12,6 +12,9 @@ import type { LiveHub } from "./cricket/live.ts";
 import { cricketRoutes } from "./cricket/routes.ts";
 import type { Db } from "./db.ts";
 import { HttpError } from "./errors.ts";
+import { matchLookup } from "./predictions/lookup.ts";
+import type { LookupMatch } from "./predictions/predictions.ts";
+import { predictionRoutes } from "./predictions/routes.ts";
 
 type Options = {
   config: Config;
@@ -20,9 +23,10 @@ type Options = {
   logger?: FastifyServerOptions["logger"];
   live?: LiveHub; // server.ts starts the real one; without it /v1/live/stream answers 503
   verifiers?: Verifiers; // tests pass fakes; otherwise the real Google/Facebook/Apple checks
+  lookupMatch?: LookupMatch; // tests pass fakes; otherwise the cricket data cache
 };
 
-export async function buildApp({ config, db, send, live, verifiers, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
+export async function buildApp({ config, db, send, live, verifiers, lookupMatch, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
  
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 16 * 1024 });
 
@@ -67,6 +71,7 @@ export async function buildApp({ config, db, send, live, verifiers, logger = { r
     verifiers: verifiers ?? createVerifiers(config.social ?? {}),
   });
   await app.register(cricketRoutes, { prefix: "/v1", live });
+  await app.register(predictionRoutes, { prefix: "/v1", db, jwtSecret: config.jwtSecret, lookup: lookupMatch ?? matchLookup });
 
   return app;
 }

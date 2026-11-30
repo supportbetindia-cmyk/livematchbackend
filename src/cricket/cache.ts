@@ -4,6 +4,9 @@ export type Life = { revalidate: number; expire: number }; // seconds
 
 export const LIFE = {
   live: { revalidate: 120, expire: 300 },
+  // One match in play (scorecard + ball by ball): fresh enough for the app's ball-by-ball headline.
+  // About 180 Sportmonks calls an hour per live match that someone is watching.
+  liveMatch: { revalidate: 20, expire: 60 },
   tenMinutes: { revalidate: 600, expire: 3600 },
   halfHour: { revalidate: 1800, expire: 7200 },
   hours: { revalidate: 3600, expire: 86400 },
