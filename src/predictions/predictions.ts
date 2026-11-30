@@ -6,7 +6,8 @@ import { HttpError } from "../errors.ts";
 export const WINNER_POINTS = 10;
 
 // What predictions need to know about a match. Comes from the cricket data cache (see routes.ts).
-export type MatchFacts = { started: boolean; ended: boolean; startsAt: Date; teamIds: string[]; winnerId?: string };
+export type MatchFacts = { started: boolean; ended: boolean; startsAt: Date; teamIds: string[]; winnerId?: string; title?: string };
+export type Settled = { user_id: string; match_id: string; correct: boolean | null; points: number; title?: string };
 export type LookupMatch = (matchId: string) => Promise<MatchFacts | null>;
 
 // Pick (or change) the winner of a match. Locked once the match starts.
@@ -26,20 +27,21 @@ export async function predictWinner(db: Db, lookup: LookupMatch, userId: string,
 
 // Award points for every finished match that still has open predictions. Safe to run repeatedly.
 // A finished match without a winner (no result, tie, abandoned) settles as void: no points either way.
-export async function settle(db: Db, lookup: LookupMatch) {
+export async function settle(db: Db, lookup: LookupMatch): Promise<Settled[]> {
   const open = await db.query<{ match_id: string }>("SELECT DISTINCT match_id FROM predictions WHERE settled_at IS NULL");
-  let settled = 0;
+  const settled: Settled[] = [];
   for (const { match_id } of open.rows) {
     const m = await lookup(match_id).catch(() => null);
     if (!m?.ended) continue;
-    const res = await db.query(
+    const res = await db.query<Settled>(
       `UPDATE predictions SET settled_at = now(),
          correct = CASE WHEN $2::text IS NULL THEN NULL ELSE pick = $2 END,
          points  = CASE WHEN $2::text IS NOT NULL AND pick = $2 THEN $3 ELSE 0 END
-       WHERE match_id = $1 AND settled_at IS NULL`,
+       WHERE match_id = $1 AND settled_at IS NULL
+       RETURNING user_id, match_id, correct, points`,
       [match_id, m.winnerId ?? null, WINNER_POINTS],
     );
-    settled += res.rowCount ?? 0;
+    settled.push(...res.rows.map((r) => ({ ...r, title: m.title })));
   }
   return settled;
 }

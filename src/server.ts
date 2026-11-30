@@ -4,6 +4,8 @@ import { createLiveHub } from "./cricket/live.ts";
 import { fetchLive } from "./cricket/provider.ts";
 import { createDb } from "./db.ts";
 import { migrate } from "./migrate.ts";
+import { createNotifier } from "./notify/notifier.ts";
+import { createExpoPush } from "./notify/push.ts";
 import { matchLookup } from "./predictions/lookup.ts";
 import { settle } from "./predictions/predictions.ts";
 
@@ -12,8 +14,12 @@ const db = createDb(config.databaseUrl, config.dbPoolMax);
 await migrate(db);
 
 
+// Push alerts (match start, wickets, results, prediction outcomes) via Expo's push service.
+const notifier = createNotifier(db, createExpoPush(db, (m) => console.log(m), process.env.EXPO_ACCESS_TOKEN), (m) => console.log(m));
+
 const live = createLiveHub({
   fetchLive: () => fetchLive("worker"),
+  onMatches: (matches) => notifier.onLive(matches),
   liveSeconds: Math.max(5, Number(process.env.LIVE_POLL_SECONDS) || 5),
   idleSeconds: Math.max(60, Number(process.env.IDLE_POLL_SECONDS) || 120),
   log: (msg) => app.log.info(msg),
@@ -30,7 +36,11 @@ live.start();
 // Award prediction points once matches finish. Every 5 minutes; finished matches come from the cache.
 const settleNow = () =>
   settle(db, matchLookup)
-    .then((n) => n && app.log.info(`predictions: settled ${n}`))
+    .then(async (done) => {
+      if (!done.length) return;
+      app.log.info(`predictions: settled ${done.length}`);
+      await notifier.onSettled(done);
+    })
     .catch((e) => app.log.error(e, "predictions: settle failed"));
 settleNow();
 setInterval(settleNow, 5 * 60_000).unref(); // never keeps the process alive on shutdown

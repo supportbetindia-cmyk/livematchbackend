@@ -12,6 +12,7 @@ export const matchLookup: LookupMatch = async (id) => {
       startsAt: new Date(m.dateTimeGMT.endsWith("Z") ? m.dateTimeGMT : `${m.dateTimeGMT}Z`),
       teamIds: (m.teamInfo ?? []).map((t) => String(t.id)),
       winnerId: m.winnerId,
+      title: `${m.teams.map((n) => m.teamInfo?.find((t) => t.name === n)?.shortname || n).join(" vs ")}${m.name.includes(", ") ? `, ${m.name.split(", ").slice(1).join(", ")}` : ""}`,
     };
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return null;

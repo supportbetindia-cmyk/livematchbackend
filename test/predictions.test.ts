@@ -89,13 +89,13 @@ test("predictions lock once the match starts", async () => {
 });
 
 test("settling awards points to correct picks, voids no-results, and is safe to repeat", async () => {
-  assert.equal(await settle(db, lookup), 0); // nothing has finished yet
+  assert.equal((await settle(db, lookup)).length, 0); // nothing has finished yet
 
   matches.set("100", { ...matches.get("100")!, ended: true, winnerId: "1" }); // asha right, ravi wrong
   matches.set("200", { ...matches.get("200")!, started: true, ended: true, winnerId: "3" }); // both right
   matches.set("300", { ...matches.get("300")!, started: true, ended: true }); // no result: void
-  assert.equal(await settle(db, lookup), 5);
-  assert.equal(await settle(db, lookup), 0);
+  assert.equal((await settle(db, lookup)).length, 5);
+  assert.equal((await settle(db, lookup)).length, 0);
 
   const asha = (await get("/v1/predictions/me", "asha")).json();
   assert.equal(asha.points, 20);

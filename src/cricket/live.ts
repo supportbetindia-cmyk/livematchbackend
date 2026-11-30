@@ -14,9 +14,10 @@ type Options = {
   liveSeconds?: number;
   idleSeconds?: number;
   log?: (msg: string) => void;
+  onMatches?: (matches: Match[]) => Promise<void> | void; // every successful poll (push alerts listen here)
 };
 
-export function createLiveHub({ fetchLive, liveSeconds = 5, idleSeconds = 120, log = () => {} }: Options) {
+export function createLiveHub({ fetchLive, liveSeconds = 5, idleSeconds = 120, log = () => {}, onMatches }: Options) {
   let state: Record<string, LivePatch> = {};
   let last = new Map<string, string>(); // match id -> JSON of its live fields, to detect changes
   const clients = new Set<Send>();
@@ -51,6 +52,7 @@ export function createLiveHub({ fetchLive, liveSeconds = 5, idleSeconds = 120, l
       state = merged;
       for (const send of clients) send("patch", patch);
     }
+    if (onMatches) await Promise.resolve(onMatches(matches)).catch((e) => log(`live: onMatches failed: ${(e as Error).message}`));
     return matches;
   }
 

@@ -14,6 +14,7 @@ import type { Db } from "./db.ts";
 import { HttpError } from "./errors.ts";
 import { matchLookup } from "./predictions/lookup.ts";
 import type { LookupMatch } from "./predictions/predictions.ts";
+import { deviceRoutes } from "./notify/routes.ts";
 import { predictionRoutes } from "./predictions/routes.ts";
 
 type Options = {
@@ -71,6 +72,7 @@ export async function buildApp({ config, db, send, live, verifiers, lookupMatch,
     verifiers: verifiers ?? createVerifiers(config.social ?? {}),
   });
   await app.register(cricketRoutes, { prefix: "/v1", live });
+  await app.register(deviceRoutes, { prefix: "/v1", db, jwtSecret: config.jwtSecret });
   await app.register(predictionRoutes, { prefix: "/v1", db, jwtSecret: config.jwtSecret, lookup: lookupMatch ?? matchLookup });
 
   return app;
