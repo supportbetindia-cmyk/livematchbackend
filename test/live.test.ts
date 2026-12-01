@@ -3,7 +3,7 @@ import { get } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { buildApp } from "../src/app.ts";
-import type { Config } from "../src/config.ts";
+import { testConfig } from "./setup.ts";
 import { createLiveHub, type LivePatch } from "../src/cricket/live.ts";
 import type { Match } from "../src/cricket/provider.ts";
 import type { Db } from "../src/db.ts";
@@ -22,18 +22,18 @@ test("live hub: snapshot on subscribe, patches only for real changes, removals a
 
   await hub.tick();
   assert.equal(events.length, 2);
-  assert.deepEqual(Object.keys(events[1][1]), ["1"]); // not-started match 2 isn't live data
+  assert.deepEqual(Object.keys(events[1][1]), ["1"]);
   assert.equal(events[1][1]["1"]!.score![0].o, 1);
   assert.ok(events[1][1]["1"]!.updatedAt > 0);
 
-  await hub.tick(); // nothing changed
+  await hub.tick();
   assert.equal(events.length, 2);
 
   list = [match("1", 2)];
   await hub.tick();
   assert.equal(events[2][1]["1"]!.score![0].o, 2);
 
-  list = new Error("provider down"); // a failed poll keeps the last state and sends nothing
+  list = new Error("provider down");
   await hub.tick();
   assert.equal(events.length, 3);
   const late: [string, Record<string, LivePatch | null>][] = [];
@@ -49,10 +49,7 @@ test("GET /v1/live/stream sends the snapshot, then patches, with CORS for our si
   let list = [match("9", 3)];
   const hub = createLiveHub({ fetchLive: async () => list });
   await hub.tick();
-  const config: Config = {
-    port: 0, databaseUrl: "postgres://unused", dbPoolMax: 1, jwtSecret: "j".repeat(32), otpSecret: "o".repeat(32),
-    corsOrigins: ["https://livematch.co"], defaultCountry: "IN", otpDelivery: "console",
-  };
+  const config = testConfig(0, { corsOrigins: ["https://livematch.co"] });
   const app = await buildApp({ config, db: {} as Db, logger: false, live: hub });
   await app.listen({ port: 0, host: "127.0.0.1" });
   const { port } = app.server.address() as AddressInfo;
@@ -81,6 +78,6 @@ test("GET /v1/live/stream sends the snapshot, then patches, with CORS for our si
   assert.match(body.slice(body.indexOf("event: patch")), /"o":4/);
   assert.equal(hub.clientCount(), 1);
 
-  await app.close(); // must not hang on the open stream
+  await app.close();
   assert.equal(hub.clientCount(), 0);
 });

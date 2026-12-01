@@ -1,5 +1,3 @@
-// Sends push notifications through Expo's push service (which talks to Apple and Google for us).
-// https://docs.expo.dev/push-notifications/sending-notifications/
 import type { Db } from "../db.ts";
 
 export type PushMessage = { to: string; title: string; body: string; data?: Record<string, string> };
@@ -7,9 +5,6 @@ export type SendPush = (messages: PushMessage[]) => Promise<void>;
 
 const ENDPOINT = "https://exp.host/--/api/v2/push/send";
 
-// Real sender: batches of 100 (Expo's limit). Tokens Expo reports as no longer registered (app uninstalled,
-// notifications revoked) are deleted so we stop sending to them.
-// ponytail: tickets only; add a receipts check if delivery failures ever need tracking.
 export function createExpoPush(db: Db, log: (msg: string) => void, accessToken?: string): SendPush {
   return async (messages) => {
     for (let i = 0; i < messages.length; i += 100) {
@@ -38,7 +33,6 @@ export function createExpoPush(db: Db, log: (msg: string) => void, accessToken?:
   };
 }
 
-// Claims an alert key; true only the first time, so each alert goes out once.
 export async function claim(db: Db, key: string) {
   const res = await db.query("INSERT INTO push_events (key) VALUES ($1) ON CONFLICT DO NOTHING", [key]);
   return res.rowCount === 1;

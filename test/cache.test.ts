@@ -35,7 +35,7 @@ test("stale values are served at once and refreshed in the background", async ()
   const c = setup();
   await c.get();
   c.advance(11);
-  assert.equal(await c.get(), "v1"); // old value, no waiting
+  assert.equal(await c.get(), "v1");
   await c.tick();
   assert.equal(c.calls(), 2);
   assert.equal(await c.get(), "v2");
@@ -53,13 +53,13 @@ test("failures are not cached: the last good value stays until it expires", asyn
   await c.get();
   c.advance(11);
   c.failNext(true);
-  assert.equal(await c.get(), "v1"); // background refresh fails quietly
+  assert.equal(await c.get(), "v1");
   await c.tick();
   assert.equal(await c.get(), "v1");
   c.advance(60);
-  await assert.rejects(c.get(), /provider down/); // expired and still failing: the error surfaces
+  await assert.rejects(c.get(), /provider down/);
   c.failNext(false);
-  assert.match(await c.get(), /^v\d+$/); // and nothing bad was cached
+  assert.match(await c.get(), /^v\d+$/);
 });
 
 test("concurrent misses share one fetch", async () => {
@@ -75,6 +75,6 @@ test("the lifetime can depend on the value", async () => {
   let n = 0;
   const get = () => cached("m", async () => ({ ended: true, n: ++n }), (v) => (v.ended ? { revalidate: 100, expire: 200 } : life));
   await get();
-  t += 50_000; // past the default 10s, but inside the value's own 100s
+  t += 50_000;
   assert.equal((await get()).n, 1);
 });

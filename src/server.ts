@@ -14,7 +14,6 @@ const db = createDb(config.databaseUrl, config.dbPoolMax);
 await migrate(db);
 
 
-// Push alerts (match start, wickets, results, prediction outcomes) via Expo's push service.
 const notifier = createNotifier(db, createExpoPush(db, (m) => console.log(m), process.env.EXPO_ACCESS_TOKEN), (m) => console.log(m));
 
 const live = createLiveHub({
@@ -33,7 +32,6 @@ app.addHook("onClose", async () => {
 await app.listen({ port: config.port, host: "0.0.0.0" });
 live.start();
 
-// Award prediction points once matches finish. Every 5 minutes; finished matches come from the cache.
 const settleNow = () =>
   settle(db, matchLookup)
     .then(async (done) => {
@@ -43,9 +41,9 @@ const settleNow = () =>
     })
     .catch((e) => app.log.error(e, "predictions: settle failed"));
 settleNow();
-setInterval(settleNow, 5 * 60_000).unref(); // never keeps the process alive on shutdown
+setInterval(settleNow, 5 * 60_000).unref(); 
 
-// Docker stops containers with SIGTERM: finish in-flight requests, end live streams, close the DB pool, exit.
+
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => void app.close().then(() => process.exit(0)));
 }

@@ -1,26 +1,18 @@
-// Social sign-in: (1) token verification with locally generated signing keys, (2) the account rules against a real
-// Postgres (PGlite), with the providers replaced by fakes.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
-import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { buildApp } from "../src/app.ts";
+import { startTestDb, testConfig } from "./setup.ts";
 import { createVerifiers, type SocialProfile, type Verifiers } from "../src/auth/social.ts";
 import { upsertVerifiedUser } from "../src/auth/users.ts";
-import type { Config } from "../src/config.ts";
-import { createDb, type Db } from "../src/db.ts";
+import type { Db } from "../src/db.ts";
 import { HttpError } from "../src/errors.ts";
-import { migrate } from "../src/migrate.ts";
-
-// ---------- 1. Verification ----------
 
 const { publicKey, privateKey } = await generateKeyPair("RS256");
 const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256" }] });
 const sign = (claims: JWTPayload, { iss = "https://accounts.google.com", aud = "our-client", exp = "5m" as string | number } = {}) =>
   new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(privateKey);
 
-// Fake Graph API: the token "fb-ok" belongs to our app (123) and user 55; "fb-other-app" to app 999.
 const fakeFacebook: typeof fetch = async (input) => {
   const url = new URL(String(input));
   const token = url.searchParams.get(url.pathname === "/debug_token" ? "input_token" : "access_token");
@@ -77,39 +69,26 @@ test("a provider without ids answers 503 not set up", async () => {
   await rejects(off.apple({ idToken: "x" }), "social_not_configured");
 });
 
-// ---------- 2. Account rules (real Postgres, fake providers) ----------
-
 const PORT = 54339;
-const config: Config = {
-  port: 0, databaseUrl: `postgres://postgres@127.0.0.1:${PORT}/postgres`, dbPoolMax: 1,
-  jwtSecret: "j".repeat(32), otpSecret: "o".repeat(32), corsOrigins: [], defaultCountry: "IN", otpDelivery: "console",
-};
-// Each fake reads the profile straight from the "token", so tests can say exactly what the provider verified.
+const config = testConfig(PORT);
 const fake = (provider: SocialProfile["provider"]) => async (body: { idToken?: string; accessToken?: string; name?: string }) => {
   const token = body.idToken ?? body.accessToken ?? "";
-  if (token === "bad") throw new HttpError(401, "social_token_invalid", "Sign-in failed. Please try again."); // like the real ones
+  if (token === "bad") throw new HttpError(401, "social_token_invalid", "Sign-in failed. Please try again.");
   return { provider, avatarUrl: null, name: body.name ?? null, email: null, emailVerified: false, ...JSON.parse(token) } as SocialProfile;
 };
 const fakes: Verifiers = { google: fake("google"), facebook: fake("facebook"), apple: fake("apple") };
 
-let pglite: PGlite;
-let server: PGLiteSocketServer;
+let stopDb: () => Promise<void>;
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 
 before(async () => {
-  pglite = await PGlite.create();
-  server = new PGLiteSocketServer({ db: pglite, port: PORT, host: "127.0.0.1" });
-  await server.start();
-  db = createDb(config.databaseUrl, 1);
-  await migrate(db, () => {});
+  ({ db, stop: stopDb } = await startTestDb(PORT));
   app = await buildApp({ config, db, logger: false, verifiers: fakes });
 });
 after(async () => {
   await app.close();
-  await db.end();
-  await server.stop();
-  await pglite.close();
+  await stopDb();
 });
 
 let ip = 0;
@@ -133,13 +112,13 @@ test("first sign-in creates the account; signing in again returns the same one",
 });
 
 test("a provider-verified email joins the existing account; a Facebook email does not", async () => {
-  const existing = await upsertVerifiedUser(db, "email", "shared@example.com"); // e.g. made by the email-code sign-in
+  const existing = await upsertVerifiedUser(db, "email", "shared@example.com");
 
   const google = await signIn("google", { subject: "g-200", email: "Shared@Example.com", emailVerified: true });
   assert.equal(google.user.id, existing.id);
 
   const facebook = await signIn("facebook", { subject: "fb-200", email: "shared@example.com", emailVerified: false, name: "Fb" });
-  assert.notEqual(facebook.user.id, existing.id); // could be anyone's unverified email: separate account
+  assert.notEqual(facebook.user.id, existing.id);
   assert.equal(facebook.user.email, null);
 });
 

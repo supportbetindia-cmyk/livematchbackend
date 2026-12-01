@@ -1,27 +1,16 @@
-// Error handling of the cricket data routes, without touching Sportmonks: there is no token in tests,
-// so any route that needs the provider fails the way a real outage would.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { buildApp } from "../src/app.ts";
-import type { Config } from "../src/config.ts";
+import { testConfig } from "./setup.ts";
 import type { Db } from "../src/db.ts";
 
 delete process.env.SPORTMONKS_API_TOKEN;
 
-const config: Config = {
-  port: 0,
-  databaseUrl: "postgres://unused",
-  dbPoolMax: 1,
-  jwtSecret: "j".repeat(32),
-  otpSecret: "o".repeat(32),
-  corsOrigins: [],
-  defaultCountry: "IN",
-  otpDelivery: "console",
-};
+const config = testConfig();
 let app: Awaited<ReturnType<typeof buildApp>>;
 
 before(async () => {
-  app = await buildApp({ config, db: {} as Db, logger: false }); // these routes never touch the database
+  app = await buildApp({ config, db: {} as Db, logger: false });
 });
 after(() => app.close());
 

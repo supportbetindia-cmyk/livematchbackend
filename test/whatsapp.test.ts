@@ -38,7 +38,7 @@ test("sends the code through CPXBOAT in WhatsApp's authentication-template forma
       ],
     },
   });
-  assert.equal(logs.length, 0); // a real send never writes the code to the log
+  assert.equal(logs.length, 0);
 });
 
 test("an empty wallet or any refusal is a clean 503 for the user and a clear log line for the owner", async () => {

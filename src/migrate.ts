@@ -2,7 +2,6 @@ import { readdir, readFile } from "node:fs/promises";
 import { createDb, tx, type Db } from "./db.ts";
 
 const dir = new URL("../migrations/", import.meta.url);
- 
 
 
 export async function migrate(db: Db, log: (msg: string) => void = console.log) {
@@ -20,7 +19,6 @@ export async function migrate(db: Db, log: (msg: string) => void = console.log) 
   }
 }
 
-// `npm run migrate`
 if (import.meta.main) {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("Missing DATABASE_URL");

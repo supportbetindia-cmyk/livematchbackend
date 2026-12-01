@@ -6,8 +6,6 @@ export type User = { id: string; email: string | null; phone: string | null; nam
 
 const COLUMNS = `id, email, phone, name, avatar_url AS "avatarUrl", created_at AS "createdAt"`;
 
-// Finds the account for a just-verified email/phone, creating it on first sign-in.
-// The column comes from this fixed map, never from user input.
 const UPSERT_PHONE = `INSERT INTO users (phone, phone_verified_at) VALUES ($1, now())
         ON CONFLICT (phone) DO UPDATE SET phone_verified_at = coalesce(users.phone_verified_at, now()), updated_at = now()
         RETURNING ${COLUMNS}`;
@@ -16,20 +14,15 @@ const UPSERT: Record<Channel, string> = {
           ON CONFLICT (email) DO UPDATE SET email_verified_at = coalesce(users.email_verified_at, now()), updated_at = now()
           RETURNING ${COLUMNS}`,
   sms: UPSERT_PHONE,
-  whatsapp: UPSERT_PHONE, // same number by SMS or WhatsApp = same account
+  whatsapp: UPSERT_PHONE,
 };
 
 export async function upsertVerifiedUser(db: Db, channel: Channel, identifier: string): Promise<User> {
   return (await db.query<User>(UPSERT[channel], [identifier])).rows[0];
 }
 
-// The account behind a verified Google / Facebook / Apple sign-in:
-// 1. already linked to this provider account -> that user;
-// 2. else, a provider-VERIFIED email that already has an account -> link to it (same person);
-// 3. else a new user. Unverified emails (Facebook) are kept on the link only, never used to join accounts.
 export async function findOrCreateSocialUser(db: Db, p: SocialProfile): Promise<User> {
   return tx(db, async (client) => {
-    // Serializes simultaneous first sign-ins of the same provider account, so it can't become two users.
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`${p.provider}:${p.subject}`]);
 
     const linked = await client.query<{ user_id: string }>(
@@ -56,7 +49,6 @@ export async function findOrCreateSocialUser(db: Db, p: SocialProfile): Promise<
       );
     }
 
-    // Fill in a missing name/photo from the provider; never overwrite what the account already has.
     const { rows } = await client.query<User>(
       `UPDATE users SET name = coalesce(name, $2), avatar_url = coalesce(avatar_url, $3), updated_at = now()
         WHERE id = $1 RETURNING ${COLUMNS}`,

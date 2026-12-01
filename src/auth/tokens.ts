@@ -4,7 +4,7 @@ import type { Db } from "../db.ts";
 import { HttpError } from "../errors.ts";
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
-const SESSION_TTL_DAYS = 60; // sliding: every refresh pushes it out again, so active users stay signed in
+const SESSION_TTL_DAYS = 60;
 const ISSUER = "api.livematch.co";
 const AUDIENCE = "livescore";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,8 +18,6 @@ const unauthorized = (code: string, message: string) => new HttpError(401, code,
 
 export const signingKey = (secret: string) => new TextEncoder().encode(secret);
 
-// Access token: short-lived JWT sent with every request. Refresh token: "<sessionId>.<secret>",
-// where only sha256(secret) is stored.
 async function issue(key: Uint8Array, userId: string, sessionId: string, secret: string): Promise<Tokens> {
   const accessToken = await new SignJWT({ sid: sessionId })
     .setProtectedHeader({ alg: "HS256" })
@@ -47,9 +45,6 @@ export async function createSession(db: Db, key: Uint8Array, userId: string, met
   return issue(key, userId, session.id, secret);
 }
 
-// Swaps a refresh token for a new pair (rotation). Each refresh token works once: presenting an
-// already-used one means it was copied, so the whole session is revoked and that device must sign in again.
-// Clients must therefore never run two refreshes at once — share one in-flight refresh.
 export async function refreshSession(db: Db, key: Uint8Array, refreshToken: string, meta: ClientMeta): Promise<Tokens> {
   const parsed = parseRefreshToken(refreshToken);
   if (!parsed) throw unauthorized("session_invalid", "Sign in again.");
@@ -62,7 +57,6 @@ export async function refreshSession(db: Db, key: Uint8Array, refreshToken: stri
   if (!session) throw unauthorized("session_expired", "Your session has ended. Sign in again.");
 
   const next = newSecret();
-  // Compare-and-swap on the current hash: a stale token (or the loser of a race) updates nothing.
   const { rowCount } = await db.query(
     `UPDATE sessions
         SET refresh_token_hash = $3, last_used_at = now(), ip = $4, user_agent = coalesce($5, user_agent),
@@ -77,7 +71,6 @@ export async function refreshSession(db: Db, key: Uint8Array, refreshToken: stri
   return issue(key, session.user_id, sessionId, next);
 }
 
-// Logout. Only the current refresh token can end its session; anything else is a no-op.
 export async function revokeSession(db: Db, refreshToken: string) {
   const parsed = parseRefreshToken(refreshToken);
   if (!parsed) return;
@@ -87,8 +80,6 @@ export async function revokeSession(db: Db, refreshToken: string) {
   );
 }
 
-// Stateless check (no DB hit): an access token from a revoked session keeps working until it expires,
-// at most ACCESS_TOKEN_TTL_SECONDS later.
 export async function verifyAccessToken(key: Uint8Array, token: string) {
   try {
     const { payload } = await jwtVerify(token, key, { issuer: ISSUER, audience: AUDIENCE, algorithms: ["HS256"] });

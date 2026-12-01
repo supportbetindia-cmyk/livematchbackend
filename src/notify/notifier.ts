@@ -1,6 +1,4 @@
-// Turns live-score changes and settled predictions into push alerts for the devices that asked for them:
-// match started, wicket, and result for followed teams; prediction outcome for the user who picked.
-import type { Match } from "../cricket/provider.ts";
+import { type Match, matchTitle as title, shortName as short } from "../cricket/provider.ts";
 import type { Db } from "../db.ts";
 import type { Settled } from "../predictions/predictions.ts";
 import { claim, type PushMessage, type SendPush } from "./push.ts";
@@ -29,16 +27,11 @@ const TEXT = {
 type Device = { token: string; lang: Lang };
 type Seen = { started: boolean; ended: boolean; wickets: Record<string, number> };
 
-const short = (m: Match, name: string) => m.teamInfo?.find((t) => t.name === name)?.shortname || name;
-const title = (m: Match) => `${m.teams.map((n) => short(m, n)).join(" vs ")}${m.name.includes(", ") ? `, ${m.name.split(", ").slice(1).join(", ")}` : ""}`;
 const url = (m: Pick<Match, "id">) => `/match/${m.id}`;
 
 export function createNotifier(db: Db, send: SendPush, log: (msg: string) => void = () => {}) {
-  // What we last saw per match in this process. A match seen for the first time is only recorded (no wicket
-  // alerts for wickets that fell before we started watching); start/result alerts rely on push_events instead.
   const seen = new Map<string, Seen>();
 
-  // Devices following either team that haven't turned this kind of alert off.
   async function followers(m: Match, kind: keyof Prefs): Promise<Device[]> {
     const teams = (m.teamInfo ?? []).map((t) => String(t.id)).filter(Boolean);
     if (!teams.length) return [];
@@ -50,7 +43,7 @@ export function createNotifier(db: Db, send: SendPush, log: (msg: string) => voi
   }
 
   async function alert(key: string, m: Match, kind: keyof Prefs, make: (lang: Lang) => Omit<PushMessage, "to">) {
-    if (!(await claim(db, key))) return 0; // claimed even with no followers, so late followers don't get stale alerts
+    if (!(await claim(db, key))) return 0;
     const devices = await followers(m, kind);
     if (!devices.length) return 0;
     await send(devices.map((d) => ({ to: d.token, ...make(d.lang), data: { url: url(m) } })));
@@ -58,7 +51,6 @@ export function createNotifier(db: Db, send: SendPush, log: (msg: string) => voi
     return devices.length;
   }
 
-  // Called with every live poll.
   async function onLive(matches: Match[]) {
     for (const m of matches) {
       if (!m.matchStarted) continue;
@@ -81,12 +73,10 @@ export function createNotifier(db: Db, send: SendPush, log: (msg: string) => voi
         log(`push: ${m.id} failed: ${(e as Error).message}`);
       }
     }
-    // Forget matches that are no longer in the live list.
     const ids = new Set(matches.map((m) => m.id));
     for (const id of seen.keys()) if (!ids.has(id)) seen.delete(id);
   }
 
-  // Called with what settle() just decided. Void matches (correct = null) get no alert.
   async function onSettled(results: Settled[]) {
     for (const r of results) {
       if (r.correct === null) continue;

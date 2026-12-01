@@ -7,7 +7,7 @@ const response = (status: number, headers: Record<string, string> = {}) => ({ st
 const HOUR = 3_600_000;
 
 function setup(options = {}) {
-  let t = 500 * HOUR; // exactly on a clock hour
+  let t = 500 * HOUR;
   const limits = createLimits({ now: () => t, ...options });
   return { limits, advance: (ms: number) => void (t += ms) };
 }
@@ -17,7 +17,7 @@ test("a 429 pauses every call for Retry-After (60s when absent)", () => {
   limits.after(response(429, { "retry-after": "30" }));
   assert.throws(() => limits.before("fixtures", "worker"), /paused for 30s/);
   advance(30_000);
-  limits.before("fixtures", "worker"); // allowed again
+  limits.before("fixtures", "worker");
 
   limits.after(response(429));
   advance(59_000);
@@ -36,7 +36,7 @@ test("low allowance refuses page calls but keeps live scores going", () => {
   limits.before("fixtures", "web");
 
   limits.after(response(200, { "x-ratelimit-remaining": "5" }));
-  advance(61_000); // that count is now too old to trust: the window may have reset
+  advance(61_000);
   limits.before("fixtures", "web");
 });
 
@@ -44,7 +44,7 @@ test("hourly ceiling per endpoint, independent endpoints, reset next hour", () =
   const { limits, advance } = setup({ hourlyCeiling: 3 });
   for (let i = 0; i < 3; i++) limits.before("fixtures", "web");
   assert.throws(() => limits.before("fixtures", "worker"), /hourly ceiling of 3/);
-  limits.before("livescores", "worker"); // other endpoints are counted separately
+  limits.before("livescores", "worker");
   advance(HOUR);
   limits.before("fixtures", "web");
 });

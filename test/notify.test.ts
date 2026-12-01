@@ -1,31 +1,17 @@
-// Push alerts end to end against a real Postgres (PGlite), with a fake sender that records what would go out.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
-import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { buildApp } from "../src/app.ts";
+import { startTestDb, testConfig } from "./setup.ts";
 import { createSession, signingKey } from "../src/auth/tokens.ts";
-import type { Config } from "../src/config.ts";
 import type { Match } from "../src/cricket/provider.ts";
-import { createDb, type Db } from "../src/db.ts";
-import { migrate } from "../src/migrate.ts";
+import type { Db } from "../src/db.ts";
 import { createNotifier } from "../src/notify/notifier.ts";
 import type { PushMessage } from "../src/notify/push.ts";
 
 const PORT = 54359;
-const config: Config = {
-  port: 0,
-  databaseUrl: `postgres://postgres@127.0.0.1:${PORT}/postgres`,
-  dbPoolMax: 1,
-  jwtSecret: "j".repeat(32),
-  otpSecret: "o".repeat(32),
-  corsOrigins: [],
-  defaultCountry: "IN",
-  otpDelivery: "console",
-};
+const config = testConfig(PORT);
 
-let pglite: PGlite;
-let server: PGLiteSocketServer;
+let stopDb: () => Promise<void>;
 let db: Db;
 let app: Awaited<ReturnType<typeof buildApp>>;
 let userId: string;
@@ -35,11 +21,7 @@ const take = () => sent.splice(0);
 const TOK = (n: string) => `ExponentPushToken[device-${n}-xxxxxxxx]`;
 
 before(async () => {
-  pglite = await PGlite.create();
-  server = new PGLiteSocketServer({ db: pglite, port: PORT, host: "127.0.0.1" });
-  await server.start();
-  db = createDb(config.databaseUrl, 1);
-  await migrate(db, () => {});
+  ({ db, stop: stopDb } = await startTestDb(PORT));
   app = await buildApp({ config, db, logger: false, lookupMatch: async () => null });
   const { rows } = await db.query<{ id: string }>("INSERT INTO users (phone) VALUES ('+919800000009') RETURNING id");
   userId = rows[0].id;
@@ -48,9 +30,7 @@ before(async () => {
 
 after(async () => {
   await app.close();
-  await db.end();
-  await server.stop();
-  await pglite.close();
+  await stopDb();
 });
 
 const register = (body: object, auth?: string) =>
@@ -78,10 +58,10 @@ const match = (over: Partial<Match>): Match =>
 
 test("devices register with follows and prefs; bad tokens are refused", async () => {
   assert.equal((await register({ token: "not-a-token", platform: "ios" })).statusCode, 400);
-  assert.equal((await register({ token: TOK("a"), platform: "ios", teams: ["36"] })).statusCode, 200); // all alerts
+  assert.equal((await register({ token: TOK("a"), platform: "ios", teams: ["36"] })).statusCode, 200);
   assert.equal((await register({ token: TOK("b"), platform: "android", lang: "hi", teams: ["38"], prefs: { wickets: false } })).statusCode, 200);
-  assert.equal((await register({ token: TOK("c"), platform: "ios", teams: ["99"] })).statusCode, 200); // follows someone else
-  assert.equal((await register({ token: TOK("u"), platform: "ios", teams: [] }, userToken)).statusCode, 200); // signed in, no follows
+  assert.equal((await register({ token: TOK("c"), platform: "ios", teams: ["99"] })).statusCode, 200);
+  assert.equal((await register({ token: TOK("u"), platform: "ios", teams: [] }, userToken)).statusCode, 200);
   const { rows } = await db.query("SELECT user_id FROM push_devices WHERE token = $1", [TOK("u")]);
   assert.equal(rows[0].user_id, userId);
 });
@@ -91,17 +71,17 @@ test("start, wicket and result alerts go to followers once, honouring their pref
 
   await notifier.onLive([match({ score: [{ r: 20, w: 1, o: 3, inning: "England Inning 1" }] })]);
   let out = take();
-  assert.deepEqual(out.map((m) => m.to).sort(), [TOK("a"), TOK("b")]); // started; wicket 1 fell before we watched
+  assert.deepEqual(out.map((m) => m.to).sort(), [TOK("a"), TOK("b")]);
   assert.match(out.find((m) => m.to === TOK("a"))!.title, /AUS vs ENG, 5th T20I has started/);
   assert.match(out.find((m) => m.to === TOK("b"))!.title, /शुरू हो गया/);
   assert.equal(out[0].data?.url, "/match/500");
 
   await notifier.onLive([match({ score: [{ r: 20, w: 1, o: 3, inning: "England Inning 1" }] })]);
-  assert.equal(take().length, 0); // nothing changed
+  assert.equal(take().length, 0);
 
   await notifier.onLive([match({ score: [{ r: 31, w: 2, o: 4.2, inning: "England Inning 1" }] })]);
   out = take();
-  assert.deepEqual(out.map((m) => m.to), [TOK("a")]); // b turned wickets off
+  assert.deepEqual(out.map((m) => m.to), [TOK("a")]);
   assert.equal(out[0].title, "WICKET! ENG 31-2 (4.2)");
 
   await notifier.onLive([match({ matchEnded: true, status: "Australia won by 30 runs", score: [{ r: 138, w: 10, o: 19.1, inning: "England Inning 1" }] })]);
@@ -109,7 +89,6 @@ test("start, wicket and result alerts go to followers once, honouring their pref
   assert.equal(out.length, 2);
   assert.equal(out.find((m) => m.to === TOK("a"))!.body, "Australia won by 30 runs");
 
-  // A restarted server (fresh notifier) doesn't repeat any of it.
   const again = createNotifier(db, async (m) => void sent.push(...m));
   await again.onLive([match({ matchEnded: true, status: "Australia won by 30 runs" })]);
   assert.equal(take().length, 0);
@@ -127,7 +106,7 @@ test("prediction outcomes go to the predictor's devices; void matches stay quiet
   assert.match(out[0].title, /\+10 points/);
   assert.equal(out[0].body, "AUS vs ENG, 5th T20I");
   await notifier.onSettled([{ user_id: userId, match_id: "500", correct: true, points: 10 }]);
-  assert.equal(take().length, 0); // once only
+  assert.equal(take().length, 0);
 });
 
 test("a device can switch notifications off", async () => {

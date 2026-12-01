@@ -1,4 +1,3 @@
-// Cached cricket data — the API's version of the website's src/lib/cricket.ts (same cache timings).
 import { HttpError } from "../errors.ts";
 import { cached, LIFE } from "./cache.ts";
 import * as p from "./provider.ts";
@@ -11,11 +10,8 @@ function validId(id: string) {
   return String(Number(id));
 }
 
-// An unknown id is cached as null, so a made-up id costs one provider request ever. Other errors still throw.
 const orNull = <T>(promise: Promise<T>) => promise.catch((e) => (e instanceof p.NotFound ? null : Promise.reject(e)));
 
-// Caps provider lookups of ids we don't list ourselves (cache misses only), so trying ids can't drain the Sportmonks allowance.
-// ponytail: per process, resets on restart.
 const UNLISTED_PER_HOUR = 100;
 let unlistedHour = -1;
 let unlistedUsed = 0;
@@ -34,14 +30,12 @@ export const getTeams = () => cached("teams", () => p.fetchTeams(), LIFE.days);
 export const getRankings = () => cached("rankings", () => p.fetchRankings(), LIFE.days);
 export const getLeagues = () => cached("leagues", () => p.fetchLeagues(), LIFE.days);
 
-// A season (= series) we list ourselves: in the current match window or a featured league.
 async function isListedSeason(id: string) {
   const [matches, leagues] = await Promise.all([getMatches().catch(() => []), getLeagues().catch(() => [])]);
   return matches.some((m) => m.series_id === id) || leagues.some((l) => l.seasonId === id);
 }
 const isListedTeam = async (id: string) => (await getTeams().catch(() => [])).some((t) => t.id === id);
 
-// A whole season's scorecards: up to 10 provider requests, so unlisted seasons count against the hourly cap.
 export async function getSeasonStats(seasonId: string) {
   const key = validId(seasonId);
   return cached(
@@ -54,7 +48,6 @@ export async function getSeasonStats(seasonId: string) {
   );
 }
 
-// Team Form on the match page. A team missing from the teams list is allowed (it comes from match data) but counted.
 export async function getRecentMatches(teamId: string) {
   const key = validId(teamId);
   return cached(
@@ -67,7 +60,6 @@ export async function getRecentMatches(teamId: string) {
   );
 }
 
-// Sorted ids: IND-WI and WI-IND share one cache entry.
 export async function getHeadToHead(a: string, b: string) {
   const [x, y] = [validId(a), validId(b)].sort();
   return cached(
@@ -80,7 +72,6 @@ export async function getHeadToHead(a: string, b: string) {
   );
 }
 
-// Built from the cached match list: no extra provider request.
 export async function getSeriesList() {
   const bySeries = Map.groupBy(await getMatches(), (m) => m.series_id);
   return [...bySeries].map(([id, ms]) => p.seriesFromMatches(id, ms)).sort((a, b) => a.startDate.localeCompare(b.startDate));

@@ -1,11 +1,5 @@
-// Live scores: polls Sportmonks every LIVE seconds while a match is live (IDLE seconds otherwise), keeps the
-// current state of every live match in memory, and pushes changes to every connected client over Server-Sent
-// Events (GET /v1/live/stream). Replaces the websites' live-worker + Firebase /live channel.
-// ponytail: one API process holds the state and the connections; put a CDN in front of the stream if one
-// process ever can't hold everyone watching (Node is fine with thousands of idle SSE connections).
 import type { Match } from "./provider.ts";
 
-// The same shape the websites' Firebase /live children had, so their components don't change.
 export type LivePatch = Pick<Match, "score" | "status" | "matchStarted" | "matchEnded" | "now"> & { updatedAt: number };
 export type Send = (event: "snapshot" | "patch", data: Record<string, LivePatch | null>) => void;
 
@@ -14,24 +8,23 @@ type Options = {
   liveSeconds?: number;
   idleSeconds?: number;
   log?: (msg: string) => void;
-  onMatches?: (matches: Match[]) => Promise<void> | void; // every successful poll (push alerts listen here)
+  onMatches?: (matches: Match[]) => Promise<void> | void;
 };
 
 export function createLiveHub({ fetchLive, liveSeconds = 5, idleSeconds = 120, log = () => {}, onMatches }: Options) {
   let state: Record<string, LivePatch> = {};
-  let last = new Map<string, string>(); // match id -> JSON of its live fields, to detect changes
+  let last = new Map<string, string>();
   const clients = new Set<Send>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = false;
 
-  // One poll. Returns the provider's live list (or null on failure) so the loop can pick its next delay.
   async function tick(): Promise<Match[] | null> {
     let matches: Match[];
     try {
       matches = await fetchLive();
     } catch (e) {
       log(`live tick failed: ${(e as Error).message}`);
-      return null; // keep the last known state; clients keep showing it
+      return null;
     }
     const next = new Map(
       matches
@@ -40,7 +33,7 @@ export function createLiveHub({ fetchLive, liveSeconds = 5, idleSeconds = 120, l
     );
     const patch: Record<string, LivePatch | null> = {};
     for (const [id, json] of next) if (last.get(id) !== json) patch[id] = { ...JSON.parse(json), updatedAt: Date.now() };
-    for (const id of last.keys()) if (!next.has(id)) patch[id] = null; // dropped off the live list
+    for (const id of last.keys()) if (!next.has(id)) patch[id] = null;
     last = next;
 
     if (Object.keys(patch).length) {
@@ -75,7 +68,6 @@ export function createLiveHub({ fetchLive, liveSeconds = 5, idleSeconds = 120, l
       running = false;
       clearTimeout(timer);
     },
-    // A new client gets the whole current state first, then only changes. Returns the unsubscribe function.
     subscribe(send: Send) {
       send("snapshot", state);
       clients.add(send);

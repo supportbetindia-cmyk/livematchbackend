@@ -11,10 +11,7 @@ const notFound = () => new HttpError(404, "not_found", "Not found.");
 
 type ById = { Params: { id: string } };
 
-// Mounted at /v1. Same paths and response shapes as the website's /api/v1, so clients only change the base URL.
 export async function cricketRoutes(app: FastifyInstance, { live }: { live?: LiveHub }) {
-  // Provider trouble (outage, timeout, allowance used up) becomes a 503 that clients treat as "try again".
-  // Anything already meant for the client goes on to the app's error handler unchanged.
   app.setErrorHandler<FastifyError>((err, req) => {
     if (err instanceof HttpError || err.validation || (err.statusCode && err.statusCode < 500)) throw err;
     req.log.error({ err }, "cricket data request failed");
@@ -46,7 +43,6 @@ export async function cricketRoutes(app: FastifyInstance, { live }: { live?: Liv
 
   app.get("/rankings", async () => data.getRankings());
 
-  // ?season=<seasonId> picks a league; otherwise the featured one (IPL, then T20I, then the first).
   app.get<{ Querystring: { season?: string } }>("/stats", async (req) => {
     const leagues = await data.getLeagues();
     const requested = req.query.season;
@@ -56,11 +52,7 @@ export async function cricketRoutes(app: FastifyInstance, { live }: { live?: Liv
     return { leagues, seasonId: seasonId ?? null, players };
   });
 
-  // Live scores as Server-Sent Events: the current state on connect, then each change.
-  // Browsers reconnect by themselves (EventSource) and get a fresh snapshot.
   const streams = new Set<ServerResponse>();
-  // preClose, not onClose: onClose runs only after the server has stopped, and the server waits for these
-  // open streams, so ending them there would deadlock every shutdown.
   app.addHook("preClose", async () => {
     for (const res of streams) res.end();
   });
@@ -68,7 +60,6 @@ export async function cricketRoutes(app: FastifyInstance, { live }: { live?: Liv
     if (!live) throw new HttpError(503, "live_unavailable", "Live updates are not running.");
     reply.hijack();
     const res = reply.raw;
-    // CORS and security headers the plugins already set on the reply.
     for (const [name, value] of Object.entries(reply.getHeaders())) if (value !== undefined) res.setHeader(name, value);
     res.writeHead(200, {
       "content-type": "text/event-stream",
@@ -77,7 +68,7 @@ export async function cricketRoutes(app: FastifyInstance, { live }: { live?: Liv
     });
     const send: Send = (event, payload) => void res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
     const unsubscribe = live.subscribe(send);
-    const heartbeat = setInterval(() => res.write(": ping\n\n"), 25_000); // keeps proxies from closing it
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 25_000);
     streams.add(res);
     req.raw.on("close", () => {
       clearInterval(heartbeat);
@@ -86,11 +77,10 @@ export async function cricketRoutes(app: FastifyInstance, { live }: { live?: Liv
     });
   });
 
-  // --- Used by the websites (their pages need these pieces separately) ---
-  app.get("/fixtures", async () => data.getMatches()); // every match in the -4..+21 day window
+  app.get("/fixtures", async () => data.getMatches());
   app.get("/live", async () => data.getCurrentMatches());
   app.get("/leagues", async () => data.getLeagues());
-  app.get<ById>("/seasons/:id/stats", async (req) => data.getSeasonStats(req.params.id)); // { season, players }
+  app.get<ById>("/seasons/:id/stats", async (req) => data.getSeasonStats(req.params.id));
   app.get<ById>("/teams/:id/results", async (req) => data.getRecentMatches(req.params.id));
   app.get<{ Params: { a: string; b: string } }>("/h2h/:a/:b", async (req) => data.getHeadToHead(req.params.a, req.params.b));
 

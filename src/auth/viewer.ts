@@ -2,8 +2,6 @@ import type { FastifyRequest } from "fastify";
 import { HttpError } from "../errors.ts";
 import { signingKey, verifyAccessToken } from "./tokens.ts";
 
-// For routes that work signed out but know the user when a token is sent. An invalid token is still an error,
-// so an expired session gets refreshed instead of silently acting anonymous.
 export function viewerOf(jwtSecret: string) {
   const key = signingKey(jwtSecret);
   const viewer = async (req: FastifyRequest): Promise<string | undefined> => {

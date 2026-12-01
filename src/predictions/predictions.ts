@@ -1,16 +1,12 @@
-// Match predictions (phase 1: who wins). Free to play: points come only from correct picks and can't be bought
-// or exchanged for anything of money value, which keeps this a game and not betting.
 import type { Db } from "../db.ts";
 import { HttpError } from "../errors.ts";
 
 export const WINNER_POINTS = 10;
 
-// What predictions need to know about a match. Comes from the cricket data cache (see routes.ts).
 export type MatchFacts = { started: boolean; ended: boolean; startsAt: Date; teamIds: string[]; winnerId?: string; title?: string };
 export type Settled = { user_id: string; match_id: string; correct: boolean | null; points: number; title?: string };
 export type LookupMatch = (matchId: string) => Promise<MatchFacts | null>;
 
-// Pick (or change) the winner of a match. Locked once the match starts.
 export async function predictWinner(db: Db, lookup: LookupMatch, userId: string, matchId: string, pick: string, now = new Date()) {
   const m = await lookup(matchId);
   if (!m) throw new HttpError(404, "match_not_found", "Match not found.");
@@ -25,8 +21,6 @@ export async function predictWinner(db: Db, lookup: LookupMatch, userId: string,
   return { matchId, pick };
 }
 
-// Award points for every finished match that still has open predictions. Safe to run repeatedly.
-// A finished match without a winner (no result, tie, abandoned) settles as void: no points either way.
 export async function settle(db: Db, lookup: LookupMatch): Promise<Settled[]> {
   const open = await db.query<{ match_id: string }>("SELECT DISTINCT match_id FROM predictions WHERE settled_at IS NULL");
   const settled: Settled[] = [];
@@ -46,7 +40,6 @@ export async function settle(db: Db, lookup: LookupMatch): Promise<Settled[]> {
   return settled;
 }
 
-// How everyone picked a match, plus this user's pick and outcome.
 export async function matchPicks(db: Db, matchId: string, userId?: string) {
   const counts = await db.query<{ pick: string; n: string }>(
     "SELECT pick, count(*) AS n FROM predictions WHERE match_id = $1 AND kind = 'winner' GROUP BY pick",
@@ -70,7 +63,6 @@ export async function matchPicks(db: Db, matchId: string, userId?: string) {
 
 type Stats = { points: number; correct: number; settled: number; predicted: number; bestStreak: number; streak: number };
 
-// Badges are earned from your record, so they never need storing or backfilling.
 export const BADGES: { id: string; earned: (s: Stats) => boolean }[] = [
   { id: "first_pick", earned: (s) => s.predicted >= 1 },
   { id: "first_win", earned: (s) => s.correct >= 1 },
@@ -82,7 +74,6 @@ export const BADGES: { id: string; earned: (s: Stats) => boolean }[] = [
   { id: "legend", earned: (s) => s.points >= 500 },
 ];
 
-// A user's record: totals, streaks, badges, and recent picks (newest first).
 export async function myPredictions(db: Db, userId: string) {
   const rows = (
     await db.query<{ match_id: string; pick: string; correct: boolean | null; points: number; created_at: Date; settled_at: Date | null }>(
@@ -91,7 +82,6 @@ export async function myPredictions(db: Db, userId: string) {
     )
   ).rows;
 
-  // Streaks run over decided picks in the order they settled (void matches don't break or extend them).
   const decided = rows.filter((r) => r.settled_at && r.correct !== null).sort((a, b) => +a.settled_at! - +b.settled_at!);
   let run = 0;
   let bestStreak = 0;
@@ -123,8 +113,6 @@ export async function myPredictions(db: Db, userId: string) {
 
 export type Period = "week" | "month" | "all";
 
-// Top 50 by points for this week / month (India time) or all time, plus the asking user's own rank.
-// Names: the account name, else "Player" + a short code from the user id (never phone or email).
 export async function leaderboard(db: Db, period: Period, userId?: string) {
   const since =
     period === "all" ? null : `date_trunc('${period}', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'`;

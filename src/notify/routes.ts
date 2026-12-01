@@ -9,7 +9,6 @@ const token = { type: "string", pattern: "^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{
 const flag = { type: "boolean" } as const;
 const strict = { rateLimit: { max: 30, timeWindow: "1 minute" } };
 
-// Mounted at /v1. The app calls PUT whenever its follows, settings, language or sign-in change.
 export async function deviceRoutes(app: FastifyInstance, { db, jwtSecret }: { db: Db; jwtSecret: string }) {
   const { viewer } = viewerOf(jwtSecret);
 
@@ -34,7 +33,6 @@ export async function deviceRoutes(app: FastifyInstance, { db, jwtSecret }: { db
     },
     async (req) => {
       const b = req.body;
-      // Signed in: the device belongs to that account. Signed out: it belongs to no one (e.g. after sign-out).
       const userId = (await viewer(req)) ?? null;
       await db.query(
         `INSERT INTO push_devices (token, user_id, platform, lang, teams, prefs) VALUES ($1, $2, $3, $4, $5, $6)
@@ -45,7 +43,6 @@ export async function deviceRoutes(app: FastifyInstance, { db, jwtSecret }: { db
     },
   );
 
-  // Turn notifications off on this device entirely.
   app.delete<{ Body: { token: string } }>(
     "/devices",
     { config: strict, schema: { body: { type: "object", required: ["token"], additionalProperties: false, properties: { token } } } },

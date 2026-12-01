@@ -1,4 +1,3 @@
-// An error that is safe to show to the client. Anything else becomes a generic 500.
 export class HttpError extends Error {
   status: number;
   code: string;

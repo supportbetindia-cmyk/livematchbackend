@@ -22,9 +22,9 @@ type Options = {
   db: Db;
   send?: SendOtp;
   logger?: FastifyServerOptions["logger"];
-  live?: LiveHub; // server.ts starts the real one; without it /v1/live/stream answers 503
-  verifiers?: Verifiers; // tests pass fakes; otherwise the real Google/Facebook/Apple checks
-  lookupMatch?: LookupMatch; // tests pass fakes; otherwise the cricket data cache
+  live?: LiveHub;
+  verifiers?: Verifiers;
+  lookupMatch?: LookupMatch;
 };
 
 export async function buildApp({ config, db, send, live, verifiers, lookupMatch, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {

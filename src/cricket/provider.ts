@@ -6,11 +6,11 @@ export type TeamInfo = { id?: string; name: string; shortname?: string; img?: st
 export type Match = {
   id: string;
   name: string;
-  matchType: string; 
+  matchType: string;
   status: string;
   venue: string;
   date: string;
-  dateTimeGMT: string; 
+  dateTimeGMT: string;
   teams: string[];
   teamInfo?: TeamInfo[];
   score?: Score[];
@@ -18,9 +18,9 @@ export type Match = {
   matchStarted: boolean;
   matchEnded: boolean;
   seriesName?: string;
-  winnerId?: string; 
-  maxOvers?: number; 
-  target?: number; 
+  winnerId?: string;
+  maxOvers?: number;
+  target?: number;
   now?: LiveNow;
 };
 
@@ -36,24 +36,23 @@ export type Scorecard = {
   batting: { batsman: { name: string; id?: string }; "dismissal-text"?: string; r: number; b: number; "4s": number; "6s": number; sr: number }[];
   bowling: { bowler: { name: string; id?: string }; o: number; m: number; r: number; w: number; eco: number }[];
   fow?: { wicket: number; score: number; over: number; name: string }[];
-  partnerships?: Partnership[]; 
+  partnerships?: Partnership[];
 }[];
-
 
 export type Partnership = { runs: number; balls: number; batsmen: { name: string; runs: number; balls: number }[] };
 export type LineupPlayer = { id: string; name: string; img?: string; role?: string; captain: boolean; keeper: boolean };
 export type MatchInfo = {
-  toss?: { team: string; elected: string }; // elected: "batting" | "bowling"
+  toss?: { team: string; elected: string };
   playerOfMatch?: { id: string; name: string; img?: string };
-  lineups: { team: string; players: LineupPlayer[]; bench: LineupPlayer[] }[]; // empty until the teams are announced
-  lastOver?: { over: number; balls: string[] }; // latest over: "1", "4", "W", "wd", "nb+1", "1lb"
+  lineups: { team: string; players: LineupPlayer[]; bench: LineupPlayer[] }[];
+  lastOver?: { over: number; balls: string[] };
 };
 
 export type BallEvent = {
-  inning: string; 
-  over: number; 
-  label: string; // "4", "W", "wd", "1lb"… (same chips as the live panel)
-  runs: number; // total runs off the ball, extras included
+  inning: string;
+  over: number;
+  label: string;
+  runs: number;
   wicket: boolean;
   batsman?: string;
   bowler?: string;
@@ -66,18 +65,18 @@ export type PlayerStat = {
   bowlInnings: number; ballsBowled: number; conceded: number; wickets: number; bestW: number; bestR: number;
 };
 
-// ---------- HTTP ----------
-
 const BASE = "https://cricket.sportmonks.com/api/v2.0";
 
 type SmResponse = { data: unknown; meta?: { last_page?: number } };
 
-// The id doesn't exist (or isn't in our plan): Sportmonks answers 404. Callers cache this, so a made-up id
-// costs one request ever, not one per visit.
+export const shortName = (m: Match, name: string) => m.teamInfo?.find((t) => t.name === name)?.shortname || name;
+export const matchTitle = (m: Match) => {
+  const detail = m.name.split(", ").slice(1).join(", ");
+  return m.teams.map((n) => shortName(m, n)).join(" vs ") + (detail ? `, ${detail}` : "");
+};
+
 export class NotFound extends Error {}
 
-// One API call, kept inside Sportmonks' limits (see limits.ts). Endpoints are counted by their first path segment:
-// "fixtures/123" counts as "fixtures".
 async function smResponse(path: string, params: Record<string, string>, source: RequestSource): Promise<SmResponse> {
   const token = process.env.SPORTMONKS_API_TOKEN;
   if (!token) throw new Error("SPORTMONKS_API_TOKEN is not set (see .env.example)");
@@ -85,9 +84,6 @@ async function smResponse(path: string, params: Record<string, string>, source: 
   const res = await fetch(`${BASE}/${path}?${new URLSearchParams({ api_token: token, ...params })}`, { signal: AbortSignal.timeout(10000) });
   limits.after(res);
   if (res.status === 404) throw new NotFound(`Sportmonks ${path}: not found`);
-  // Read as text and parse ourselves: an empty or non-JSON body (a brief outage, a gateway error, a dropped
-  // connection) would make res.json() throw an unhandled SyntaxError and 500 the page. Turn it into a normal
-  // error instead, so callers fall back to the "try again" state like any other request failure.
   const body = await res.text();
   let json: SmResponse & { status?: string; message?: unknown };
   try {
@@ -103,8 +99,6 @@ async function sm<T>(path: string, params: Record<string, string> = {}, source: 
   return (await smResponse(path, params, source)).data as T;
 }
 
-// Lists are paged, at most 100 items per page. Page 1 tells how many pages there are; the rest load in parallel.
-// ponytail: capped at MAX_PAGES (1,000 items, 10 requests) so one list can't drain the Sportmonks allowance.
 export const MAX_PAGES = 10;
 async function smAll<T extends { id: number }>(path: string, params: Record<string, string>, source: RequestSource = "web"): Promise<T[]> {
   const query = { ...params, per_page: "100" };
@@ -112,11 +106,8 @@ async function smAll<T extends { id: number }>(path: string, params: Record<stri
   const pages = Math.min(Math.max(1, Number(first.meta?.last_page) || 1), MAX_PAGES);
   const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => smResponse(path, { ...query, page: String(i + 2) }, source)));
   const items = [first, ...rest].flatMap((r) => r.data as T[]);
-  // If the list changes between page requests, an item can appear on two pages: keep one copy per id.
   return [...new Map(items.map((x) => [x.id, x])).values()];
 }
-
-// ---------- Raw Sportmonks shapes (only the fields we use) ----------
 
 type SmTeam = { id: number; name: string; code: string; image_path?: string; national_team?: boolean };
 type SmRun = { team_id: number; inning: number; score: number; wickets: number; overs: number };
@@ -137,16 +128,14 @@ type SmFixture = {
   season?: { name: string };
   batting?: {
     team_id: number; scoreboard: string; sort: number; active: boolean; score: number; ball: number; four_x: number; six_x: number; rate: number;
-    fow_score?: number; fow_balls?: number; // team score and over when this batter got out (0 if not out)
+    fow_score?: number; fow_balls?: number;
     batsman?: SmPlayer; result?: { name: string; is_wicket?: boolean; out?: boolean }; catchstump?: SmPlayer; bowler?: SmPlayer; runoutby?: SmPlayer;
   }[];
   bowling?: { team_id: number; scoreboard: string; sort: number; active: boolean; overs: number; medians: number; runs: number; wickets: number; rate: number; bowler?: SmPlayer }[];
-  // Every ball of the match ("14.3" = over 15, ball 3). Wides repeat the ball number; `legal` is false for them.
-  // The two creeze ids are the pair at the wicket; they only change when a batter is out (not on strike rotation).
   balls?: { id: number; ball: number; scoreboard: string; batsman_id?: number; bowler_id?: number;
     batsman_one_on_creeze_id?: number; batsman_two_on_creeze_id?: number;
     score: { runs: number; bye: number; leg_bye: number; noball: number; is_wicket: boolean; ball: boolean } }[];
-  rpc_overs?: number | string | null; // rain rules: revised overs / target
+  rpc_overs?: number | string | null;
   rpc_target?: number | string | null;
   toss_won_team_id?: number | null;
   winner_team_id?: number | null;
@@ -156,21 +145,16 @@ type SmFixture = {
 };
 
 const BASIC = "localteam,visitorteam,runs,venue,league,season";
-// Live list: + who is batting/bowling now (~20 KB per live match; the live stream sends it to clients).
 const LIVE = `${BASIC},batting.batsman,bowling.bowler`;
-// balls (~300 KB a match) only feed the "this over" strip; the mapped result keeps just that over.
 const SCORECARD = `${BASIC},batting.batsman,batting.result,batting.catchstump,batting.bowler,batting.runoutby,bowling.bowler,lineup,manofmatch,balls`;
-
-// ---------- Mapping ----------
 
 const NOT_STARTED = ["NS", "Postp.", "Delayed"];
 const ENDED = ["Finished", "Aban.", "Cancl."];
 
 const format = (type: string) => (/test|4day/i.test(type) ? "test" : /odi|list a/i.test(type) ? "odi" : "t20");
-const utc = (iso: string) => iso.slice(0, 19); // "2026-10-06T13:30:00.000000Z" -> "2026-10-06T13:30:00"
+const utc = (iso: string) => iso.slice(0, 19);
 const seriesTitle = (f: SmFixture) => [f.league?.name, f.season?.name].filter(Boolean).join(" ");
 
-// Innings label per team: "India Inning 1", "India Inning 2" (pages match scores to teams by this prefix).
 function innings(f: SmFixture) {
   const name = (id: number) => (id === f.localteam.id ? f.localteam.name : f.visitorteam.name);
   const count = new Map<number, number>();
@@ -183,11 +167,9 @@ function innings(f: SmFixture) {
     });
 }
 
-// Overs per innings: rain-revised, else the format's; none for Tests (no required rate there).
 const maxOvers = (f: SmFixture) =>
   Number(f.rpc_overs) || (/t10/i.test(f.type) ? 10 : /t20/i.test(f.type) ? 20 : /odi|list a/i.test(f.type) ? 50 : undefined);
 
-// Batters at the crease and the current bowler, from the latest innings.
 function toNow(f: SmFixture): LiveNow | undefined {
   const board = [...new Set((f.batting ?? []).map((b) => b.scoreboard))].sort().at(-1);
   const batters = (f.batting ?? [])
@@ -202,7 +184,7 @@ function toNow(f: SmFixture): LiveNow | undefined {
 function toMatch(f: SmFixture): Match {
   const started = !NOT_STARTED.includes(f.status);
   const ended = ENDED.includes(f.status);
-  const now = started && !ended ? toNow(f) : undefined; // after the end Sportmonks leaves stale "active" flags
+  const now = started && !ended ? toNow(f) : undefined;
   return {
     id: String(f.id),
     name: `${f.localteam.name} vs ${f.visitorteam.name}${f.round ? `, ${f.round}` : ""}`,
@@ -227,7 +209,6 @@ function toMatch(f: SmFixture): Match {
 
 const pid = (p?: SmPlayer) => (p?.id ? String(p.id) : undefined);
 
-// "c Axar Patel b Naman Dhir", "lbw b X", "run out (Y)"...
 function dismissal(b: NonNullable<SmFixture["batting"]>[number]) {
   const how = b.result?.name?.toLowerCase() ?? "";
   const bowler = b.bowler?.fullname;
@@ -243,10 +224,6 @@ function dismissal(b: NonNullable<SmFixture["batting"]>[number]) {
 
 type SmBatting = NonNullable<SmFixture["batting"]>[number];
 
-// Fall of wickets and partnerships of one innings, from each dismissed batter's fow_score / fow_balls.
-// Batters come in by batting order: when one is out, the other one at the crease was the partner and the next
-// batter in the order joins. The last partnership runs to the current total (unbroken if the innings goes on).
-// ponytail: retired-hurt batters aren't modelled (they leave without a wicket); rare, the pairs after it shift.
 export function wicketsAndPartnerships(rows: SmBatting[], total?: { score: number; overs: number }) {
   const order = [...rows].sort((a, b) => a.sort - b.sort);
   const name = (b: SmBatting) => b.batsman?.fullname ?? "";
@@ -261,7 +238,7 @@ export function wicketsAndPartnerships(rows: SmBatting[], total?: { score: numbe
     fow.push({ wicket: fow.length + 1, score: at.score, over: b.fow_balls ?? 0, name: name(b) });
     partnerships.push({ runs: at.score - prev.score, balls: at.balls - prev.balls, batsmen: pair(name(crease[0] ?? b), name(crease[1] ?? b)) });
     const i = crease.indexOf(b);
-    crease.splice(i < 0 ? 0 : i, 1); // i < 0 only on odd data: drop the longest-staying batter
+    crease.splice(i < 0 ? 0 : i, 1);
     if (order[next]) crease.push(order[next++]);
     prev = at;
   }
@@ -271,11 +248,8 @@ export function wicketsAndPartnerships(rows: SmBatting[], total?: { score: numbe
   return { fow, partnerships };
 }
 
-// Fallback partnership batsmen when there's no ball data to split by (names only, no per-batter runs).
 const pair = (a: string, b: string): Partnership["batsmen"] => [{ name: a, runs: 0, balls: 0 }, { name: b, runs: 0, balls: 0 }];
 
-// Partnerships with each batter's own runs/balls, from the ball data: group consecutive balls by the pair at the
-// crease (so strike rotation doesn't split a stand), tally the striker's runs. Batters ordered by batting position.
 export function partnershipsFromBalls(balls: NonNullable<SmFixture["balls"]>, batting: SmBatting[]): Partnership[] | null {
   if (!balls.length || !balls.every((b) => b.batsman_one_on_creeze_id && b.batsman_two_on_creeze_id)) return null;
   const nameOf = new Map<number, string>();
@@ -309,7 +283,6 @@ export function partnershipsFromBalls(balls: NonNullable<SmFixture["balls"]>, ba
   return out;
 }
 
-// "1", "4", "W", "wd", "3wd", "nb", "nb+4", "1lb", "2b"
 export function ballLabel(s: NonNullable<SmFixture["balls"]>[number]["score"]) {
   if (s.is_wicket) return "W";
   if (s.noball) return s.runs > 1 ? `nb+${s.runs - 1}` : "nb";
@@ -319,7 +292,6 @@ export function ballLabel(s: NonNullable<SmFixture["balls"]>[number]["score"]) {
   return String(s.runs);
 }
 
-// The latest over of the latest innings (complete or in progress).
 function lastOver(f: SmFixture): MatchInfo["lastOver"] {
   const balls = [...(f.balls ?? [])].sort((a, b) => a.id - b.id);
   const last = balls.at(-1);
@@ -328,7 +300,6 @@ function lastOver(f: SmFixture): MatchInfo["lastOver"] {
   return { over: over + 1, balls: balls.filter((b) => b.scoreboard === last.scoreboard && Math.floor(b.ball) === over).map((b) => ballLabel(b.score)) };
 }
 
-// Every ball of the match, oldest first. Names come from the scorecard rows, so no extra API include is needed.
 export function toCommentary(f: SmFixture): BallEvent[] {
   const name = new Map<number, string>();
   for (const b of f.batting ?? []) if (b.batsman?.id) name.set(b.batsman.id, b.batsman.fullname);
@@ -350,7 +321,6 @@ export function toCommentary(f: SmFixture): BallEvent[] {
 }
 
 function toScorecard(f: SmFixture): Scorecard {
-  // Scoreboards S1, S2, ... are innings in batting order; label them like the match score.
   const inns = innings(f);
   const boards = [...new Set((f.batting ?? []).map((b) => b.scoreboard))].sort();
   return boards.map((board, i) => {
@@ -360,7 +330,7 @@ function toScorecard(f: SmFixture): Scorecard {
     return {
     inning: inns[i]?.label ?? board,
     fow,
-    partnerships: partnershipsFromBalls(ballRows, batRows) ?? partnerships, // ball data gives each batter's share; else names only
+    partnerships: partnershipsFromBalls(ballRows, batRows) ?? partnerships,
     batting: (f.batting ?? [])
       .filter((b) => b.scoreboard === board)
       .sort((a, b) => a.sort - b.sort)
@@ -385,7 +355,6 @@ function toInfo(f: SmFixture): MatchInfo {
         const squad = (f.lineup ?? []).filter((p) => p.lineup.team_id === t.id);
         const player = (p: (typeof squad)[number]): LineupPlayer =>
           ({ id: String(p.id), name: p.fullname, img: p.image_path, role: p.position?.name, captain: p.lineup.captain, keeper: p.lineup.wicketkeeper });
-        // Sportmonks marks squad players outside the XI as substitutions: that's the bench.
         return { team: t.name, players: squad.filter((p) => !p.lineup.substitution).map(player), bench: squad.filter((p) => p.lineup.substitution).map(player) };
       })
       .filter((l) => l.players.length > 0),
@@ -393,33 +362,27 @@ function toInfo(f: SmFixture): MatchInfo {
   };
 }
 
-// Series summary (name, date range, matches per format) from its matches.
 export function seriesFromMatches(id: string, ms: Match[]): Series {
   const dates = ms.map((m) => m.date).sort();
   const n = (fmt: string) => ms.filter((m) => m.matchType === fmt).length;
   return { id, name: ms[0]?.seriesName ?? `Series ${id}`, startDate: dates[0] ?? "", endDate: dates.at(-1) ?? "", test: n("test"), odi: n("odi"), t20: n("t20"), matches: ms.length };
 }
 
-// ---------- Public API (raw, uncached; cricket.ts adds caching for pages) ----------
-
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
 export const fetchLive = async (source: RequestSource = "web") => (await sm<SmFixture[]>("livescores", { include: LIVE }, source)).map(toMatch);
 
-// Recent results + upcoming fixtures window (-4..+21 days), all pages: a bigger plan has well over 100 matches in it.
 export async function fetchMatches() {
   const fs = await smAll<SmFixture>("fixtures", { "filter[starts_between]": `${day(-4)},${day(21)}`, include: BASIC, sort: "starting_at" });
   return fs.map(toMatch);
 }
 
-// One request with everything the match page needs (score header, scorecard, toss, Playing XI).
 export async function fetchMatchDetail(id: string) {
   const f = await sm<SmFixture>(`fixtures/${id}`, { include: SCORECARD });
   return { match: toMatch(f), scorecard: toScorecard(f), info: toInfo(f), commentary: toCommentary(f) };
 }
 
 export async function fetchSeries(id: string) {
-  // All pages: an international season ("Twenty20 International 2026") holds the whole year, 176 matches in 2026.
   const matchList = (await smAll<SmFixture>("fixtures", { "filter[season_id]": id, include: BASIC })).map(toMatch);
   return { info: seriesFromMatches(id, matchList), matchList };
 }
@@ -436,25 +399,19 @@ export async function fetchTeams(): Promise<Team[]> {
   return (await sm<SmTeam[]>("teams")).map((t) => ({ id: String(t.id), name: t.name, genericFlag: t.image_path, national: !!t.national_team }));
 }
 
-// A team's latest + upcoming matches: the API filters home and away separately, so ask for both and merge.
 async function teamFixtures(id: string, perPage: number, params: Record<string, string> = {}) {
   const side = (key: string) => sm<SmFixture[]>("fixtures", { [`filter[${key}]`]: id, include: BASIC, sort: "-starting_at", per_page: String(perPage), ...params });
   const [home, away] = await Promise.all([side("localteam_id"), side("visitorteam_id")]);
   return [...home, ...away].sort((a, b) => b.starting_at.localeCompare(a.starting_at)).slice(0, perPage).map(toMatch);
 }
 
-// A team's results of the past year, newest first (for Team Form). Without the date limit, a team with a
-// long upcoming tour would get mostly future fixtures back.
 export const fetchTeamResults = (id: string) => teamFixtures(id, 10, { "filter[starts_between]": `${day(-365)},${day(1)}` });
 
 export async function fetchTeamMatches(id: string) {
   const latest = await teamFixtures(id, 12);
-  // Next match first: upcoming soonest-first, then results newest-first.
   return [...latest.filter((m) => !m.matchStarted).reverse(), ...latest.filter((m) => m.matchStarted)];
 }
 
-// Matches between two teams, newest first. As with fetchTeamMatches, home/away are separate filters: ask both ways.
-// ponytail: 15 per side, enough for "last 10 meetings"; page through if a longer history is ever needed.
 export async function fetchHeadToHead(a: string, b: string) {
   const side = (home: string, away: string) =>
     sm<SmFixture[]>("fixtures", { "filter[localteam_id]": home, "filter[visitorteam_id]": away, include: BASIC, sort: "-starting_at", per_page: "15" });
@@ -471,8 +428,6 @@ export async function fetchRankings(): Promise<Ranking[]> {
   }));
 }
 
-// ---------- Player profile ----------
-
 export type CareerFormat = "Test" | "ODI" | "T20I" | "T20";
 export type BatCareer = { matches: number; innings: number; notOuts: number; runs: number; balls: number; highest: number; hundreds: number; fifties: number; fours: number; sixes: number };
 export type BowlCareer = { matches: number; innings: number; balls: number; runs: number; wickets: number; fourW: number; fiveW: number };
@@ -481,14 +436,14 @@ export type PlayerProfile = {
   name: string;
   img?: string;
   dob?: string;
-  age?: number; // computed when fetched (cached for a day)
+  age?: number;
   role?: string;
   battingStyle?: string;
   bowlingStyle?: string;
   country?: { name: string; img?: string };
   teams: { id: string; name: string; img?: string; from?: string; to?: string; national: boolean }[];
-  formats: { format: CareerFormat; bat: BatCareer; bowl: BowlCareer }[]; // career totals per format
-  seasons: { format: CareerFormat; season: string; bat?: BatCareer; bowl?: BowlCareer }[]; // newest first
+  formats: { format: CareerFormat; bat: BatCareer; bowl: BowlCareer }[];
+  seasons: { format: CareerFormat; season: string; bat?: BatCareer; bowl?: BowlCareer }[];
 };
 
 function ageOn(dob: string, now: Date) {
@@ -496,7 +451,6 @@ function ageOn(dob: string, now: Date) {
   return now.getFullYear() - b.getFullYear() - (now < new Date(now.getFullYear(), b.getMonth(), b.getDate()) ? 1 : 0);
 }
 
-// Sportmonks labels: "Test", "Test/5day", "ODI", "T20I", and "T20" for league/domestic T20 (IPL etc.).
 const careerFormat = (type: string): CareerFormat | null =>
   /^test/i.test(type) ? "Test" : type === "ODI" ? "ODI" : type === "T20I" ? "T20I" : type === "T20" ? "T20" : null;
 const FORMAT_ORDER: CareerFormat[] = ["Test", "ODI", "T20I", "T20"];
@@ -525,7 +479,6 @@ export async function fetchPlayer(id: string): Promise<PlayerProfile> {
     })
     .sort((a, b) => b.season.localeCompare(a.season) || FORMAT_ORDER.indexOf(a.format) - FORMAT_ORDER.indexOf(b.format));
 
-  // Career totals per format. Matches = the larger of batting/bowling matches per season (a player may only bat or only bowl).
   const formats = FORMAT_ORDER.map((format) => {
     const rows = seasons.filter((s) => s.format === format);
     const sumBat = (k: keyof BatCareer) => rows.reduce((n, r) => n + (r.bat?.[k] ?? 0), 0);
@@ -538,7 +491,6 @@ export async function fetchPlayer(id: string): Promise<PlayerProfile> {
     };
   }).filter((f) => f.bat.matches > 0);
 
-  // `teams` has one entry per season played; group into teams with a year range (season names like "2019" or "2025/26").
   const seasonName = new Map((p.career ?? []).map((c) => [c.season_id, c.season?.name ?? ""]));
   const year = (sid?: number) => seasonName.get(sid ?? -1)?.slice(0, 4) || undefined;
   const teams = [...Map.groupBy(p.teams ?? [], (t) => t.id)].map(([, ts]) => {
@@ -568,7 +520,6 @@ export async function fetchLeagues(): Promise<League[]> {
   return (await sm<Row[]>("leagues")).map((l) => ({ id: String(l.id), name: l.name, code: l.code, seasonId: String(l.season_id), img: l.image_path }));
 }
 
-// Season leaderboard, aggregated from every scorecard in the season (all fixtures with batting + bowling, every page).
 export async function fetchSeasonStats(seasonId: string): Promise<{ season: string; players: PlayerStat[] }> {
   const fs = await smAll<SmFixture>("fixtures", {
     "filter[season_id]": seasonId,
@@ -602,7 +553,7 @@ export async function fetchSeasonStats(seasonId: string): Promise<{ season: stri
     for (const b of f.bowling ?? []) {
       const s = get(b.bowler, b.team_id, f);
       s.bowlInnings++;
-      s.ballsBowled += fromOvers(b.overs); // overs like 3.4 = 3 overs 4 balls
+      s.ballsBowled += fromOvers(b.overs);
       s.conceded += b.runs;
       s.wickets += b.wickets;
       if (b.wickets > s.bestW || (b.wickets === s.bestW && b.runs < s.bestR)) [s.bestW, s.bestR] = [b.wickets, b.runs];
@@ -619,7 +570,6 @@ const emptyStat: Omit<PlayerStat, "id" | "name" | "img" | "team" | "teamImg"> = 
 
 const fromOvers = (o: number) => Math.floor(o) * 6 + Math.round((o % 1) * 10);
 
-// Derived figures (cricket conventions). Return null when undefined (e.g. average with no dismissals).
 export const derived = {
   battingAvg: (p: PlayerStat) => (p.innings - p.notOuts > 0 ? p.runs / (p.innings - p.notOuts) : null),
   strikeRate: (p: PlayerStat) => (p.balls ? (p.runs / p.balls) * 100 : null),

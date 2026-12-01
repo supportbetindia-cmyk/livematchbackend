@@ -7,7 +7,6 @@ export type PredictionOptions = { db: Db; jwtSecret: string; lookup: LookupMatch
 
 const matchId = { type: "string", pattern: "^[0-9]{1,12}$" } as const;
 
-// Mounted at /v1.
 export async function predictionRoutes(app: FastifyInstance, { db, jwtSecret, lookup }: PredictionOptions) {
   const { viewer, signedIn: mustSignIn } = viewerOf(jwtSecret);
   const signedIn = (req: FastifyRequest) => mustSignIn(req, "Sign in to predict.");

@@ -36,7 +36,6 @@ export async function requestOtp(db: Db, otpSecret: string, send: SendOtp, chann
 
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
   await tx(db, async (client) => {
-    // A new code replaces any earlier one for this identifier.
     await client.query("UPDATE otp_challenges SET consumed_at = now() WHERE identifier = $1 AND consumed_at IS NULL", [identifier]);
     await client.query(
       `INSERT INTO otp_challenges (channel, identifier, code_hash, expires_at, ip)
@@ -47,9 +46,7 @@ export async function requestOtp(db: Db, otpSecret: string, send: SendOtp, chann
   await send(channel, identifier, code);
 }
 
-// Checks a code. A correct code is used up; every wrong guess counts, and the code locks after MAX_ATTEMPTS.
 export async function verifyOtp(db: Db, otpSecret: string, channel: Channel, identifier: string, code: string) {
-  // The transaction returns an outcome instead of throwing, so a wrong guess's attempt count is committed.
   const outcome = await tx(db, async (client) => {
     const { rows: [challenge] } = await client.query<{ id: string; code_hash: string; attempts: number }>(
       `SELECT id, code_hash, attempts FROM otp_challenges

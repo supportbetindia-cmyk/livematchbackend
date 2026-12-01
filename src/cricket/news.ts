@@ -1,18 +1,16 @@
-
 import Parser from "rss-parser";
 import { cached, LIFE } from "./cache.ts";
 
 export type NewsItem = {
   title: string;
-  link: string; // external URL, or /<lang>/news/<slug> for our articles
+  link: string;
   date: string;
   excerpt?: string;
   image?: string;
   source: string;
-  author?: string; // our articles only
+  author?: string;
   ours?: boolean;
 };
-// body: Sanity rich text (Portable Text); photos carry their resolved `url`.
 export type Article = { title: string; body?: unknown[]; publishedAt: string; image?: string; author?: string; excerpt?: string; metaTitle?: string; metaDescription?: string };
 
 const FEEDS = [
@@ -20,7 +18,6 @@ const FEEDS = [
   { source: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/cricket/rss.xml" },
 ];
 
-// Returns the URL only if it's an absolute http(s) link.
 function webUrl(u?: string) {
   try {
     return u && /^https?:$/.test(new URL(u).protocol) ? u : undefined;
@@ -29,26 +26,22 @@ function webUrl(u?: string) {
   }
 }
 
-// Photo tags differ per feed: ESPNcricinfo uses media:content / coverImages, BBC media:thumbnail.
 type Media = { $?: { url?: string } };
 const parser = new Parser<object, { media?: Media; thumb?: Media; cover?: string }>({
   customFields: { item: [["media:content", "media"], ["media:thumbnail", "thumb"], ["coverImages", "cover"]] },
 });
 
-// BBC thumbnails are 240px wide; the same image exists at 976px.
 const largerImage = (u?: string) => u?.replace(/^http:\/\//, "https://").replace(/(ichef\.bbci\.co\.uk\/ace\/standard\/)\d+\//, "$1976/");
 
-// One feed, cached on its own and shared by every language.
 function getFeed(source: string, url: string): Promise<NewsItem[]> {
   return cached(
     `feed:${url}`,
     async () => {
-    
+
       const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 LiveScore" }, signal: AbortSignal.timeout(5000) });
       if (!res.ok) throw new Error(`${source} feed: HTTP ${res.status}`);
       const feed = await parser.parseString(await res.text());
       return feed.items.flatMap((i) => {
-        // Feed content is untrusted: only real web links may become an href (no javascript:, data: ...).
         const link = webUrl(i.link);
         if (!link) return [];
         return [
@@ -67,13 +60,11 @@ function getFeed(source: string, url: string): Promise<NewsItem[]> {
   );
 }
 
-// One broken feed shouldn't break the list.
 async function getRss(): Promise<NewsItem[]> {
   const feeds = await Promise.all(FEEDS.map(({ source, url }) => getFeed(source, url).catch(() => [])));
   return feeds.flat();
 }
 
-// --- Sanity (optional): set SANITY_PROJECT_ID to enable ---
 const projectId = process.env.SANITY_PROJECT_ID;
 const dataset = process.env.SANITY_DATASET ?? "production";
 
@@ -82,7 +73,7 @@ async function sanity<T>(query: string, params: Record<string, string>): Promise
   const qs = new URLSearchParams({ query });
   for (const [k, v] of Object.entries(params)) qs.set(`$${k}`, JSON.stringify(v));
   const res = await fetch(`https://${projectId}.api.sanity.io/v2025-01-01/data/query/${dataset}?${qs}`, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) throw new Error(`Sanity: HTTP ${res.status}`); // thrown, not null: an outage must not be cached as "no article"
+  if (!res.ok) throw new Error(`Sanity: HTTP ${res.status}`);
   const body = await res.text();
   try {
     return (JSON.parse(body) as { result: T }).result;
@@ -91,7 +82,6 @@ async function sanity<T>(query: string, params: Record<string, string>): Promise
   }
 }
 
-// Fields are per-language objects ({ en, hi, ... }); fall back to English when a translation is missing.
 const t = (field: string) => `coalesce(${field}[$lang], ${field}.en)`;
 
 function getOurArticles(lang: string): Promise<NewsItem[]> {
@@ -119,7 +109,6 @@ function getOurArticles(lang: string): Promise<NewsItem[]> {
   );
 }
 
-// Not cached itself: it only merges cached parts, so a failing part is skipped this time instead of cached as empty.
 export async function getNews(lang: string): Promise<NewsItem[]> {
   const [ours, rss] = await Promise.all([getOurArticles(lang).catch(() => []), getRss()]);
   return [...ours, ...rss].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));

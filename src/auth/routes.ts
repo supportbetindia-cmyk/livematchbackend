@@ -5,8 +5,9 @@ import { HttpError } from "../errors.ts";
 import { normalizeIdentifier, type Channel } from "./identifiers.ts";
 import { OTP_TTL_SECONDS, RESEND_COOLDOWN_SECONDS, requestOtp, verifyOtp, type SendOtp } from "./otp.ts";
 import type { SocialBody, Verifiers } from "./social.ts";
-import { createSession, refreshSession, revokeSession, signingKey, verifyAccessToken } from "./tokens.ts";
+import { createSession, refreshSession, revokeSession, signingKey } from "./tokens.ts";
 import { findOrCreateSocialUser, getUser, upsertVerifiedUser } from "./users.ts";
+import { viewerOf } from "./viewer.ts";
 
 export type AuthOptions = { db: Db; config: Config; send: SendOtp; verifiers: Verifiers };
 
@@ -17,27 +18,23 @@ const refreshBody = {
   required: ["refreshToken"],
   properties: { refreshToken: { type: "string", maxLength: 200 } },
 } as const;
-// Stricter per-IP limit on the endpoints that send or check codes (on top of the global limit).
 const strict = { rateLimit: { max: 10, timeWindow: "1 minute" } };
 
-// Mounted at /v1/auth.
 export async function authRoutes(app: FastifyInstance, { db, config, send, verifiers }: AuthOptions) {
   const key = signingKey(config.jwtSecret);
+  const { signedIn } = viewerOf(config.jwtSecret);
   const meta = (req: FastifyRequest) => ({ ip: req.ip, userAgent: req.headers["user-agent"] });
 
-  // Step 1: send a code to an email or phone.
   app.post<{ Body: { channel: Channel; identifier: string } }>(
     "/otp/request",
     { config: strict, schema: { body: { type: "object", required: ["channel", "identifier"], properties: { channel, identifier } } } },
     async (req, reply) => {
       const id = normalizeIdentifier(req.body.channel, req.body.identifier, config.defaultCountry);
       await requestOtp(db, config.otpSecret, send, req.body.channel, id, req.ip);
-      // Same answer whether or not an account exists, so this can't be used to discover accounts.
       return reply.code(202).send({ sent: true, expiresIn: OTP_TTL_SECONDS, resendIn: RESEND_COOLDOWN_SECONDS });
     },
   );
 
-  // Step 2: exchange the code for tokens. Creates the account on first sign-in.
   app.post<{ Body: { channel: Channel; identifier: string; code: string } }>(
     "/otp/verify",
     {
@@ -58,9 +55,6 @@ export async function authRoutes(app: FastifyInstance, { db, config, send, verif
     },
   );
 
-  // Sign in with Google / Facebook / Apple. The app sends the provider's token (Google/Apple: idToken; Facebook:
-  // accessToken, or idToken from iOS Limited Login; Apple: also the name, which Apple only gives on first sign-in).
-  // The account is created on first sign-in. Same response as /otp/verify.
   const socialBody = {
     type: "object",
     properties: {
@@ -86,10 +80,20 @@ export async function authRoutes(app: FastifyInstance, { db, config, send, verif
     return reply.code(204).send();
   });
 
+  
+  app.delete("/me", { config: strict }, async (req, reply) => {
+    const userId = await signedIn(req);
+    const user = await getUser(db, userId);
+    if (user) {
+      const ids = [user.phone, user.email].filter(Boolean);
+      if (ids.length) await db.query("DELETE FROM otp_challenges WHERE identifier = ANY($1)", [ids]);
+      await db.query("DELETE FROM users WHERE id = $1", [userId]);
+    }
+    return reply.code(204).send();
+  });
+
   app.get("/me", async (req) => {
-    const header = req.headers.authorization;
-    if (!header?.startsWith("Bearer ")) throw new HttpError(401, "unauthorized", "Sign in first.");
-    const { userId } = await verifyAccessToken(key, header.slice(7));
+    const userId = await signedIn(req);
     const user = await getUser(db, userId);
     if (!user) throw new HttpError(401, "unauthorized", "Sign in again.");
     return { user };
