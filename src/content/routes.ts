@@ -64,6 +64,7 @@ const bannerBody = {
     seriesId: { anyOf: [{ type: "string", pattern: "^[0-9]{1,12}$" }, { type: "null" }, { const: "" }] },
     showFrom: date,
     showUntil: date,
+    color: { anyOf: [{ type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, { type: "null" }, { const: "" }] },
     sort: { type: "integer", minimum: 0, maximum: 1000 },
   },
 };

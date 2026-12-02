@@ -3,13 +3,14 @@
 LiveMatch is a cricket live-score product: an Android/iOS app and three websites, all fed by one backend.
 This page is the map. Each repo's README has the details for working in it.
 
-## 1. The three repos
+## 1. The four repos
 
 | Repo | What it is | Runs where |
 |---|---|---|
 | `live-score-api` | The backend. One Node/Fastify API and one Postgres database. Every client talks only to this. | VPS `89.167.88.216`, Docker, `https://api.livematch.co` |
 | `live-score-app` | The mobile app (Expo / React Native, Android first, iOS later) | Users' phones; builds made on Expo EAS |
 | `live_score` | The website (Next.js). The same code serves two domains. | `livematch.co` on the VPS (Docker) and `ipllivescore.live` on Hostinger |
+| `live-score-admin` | The admin panel (Vite + React): articles, home banners, announcements, admins | `https://admin.livematch.co`, static files on the VPS (`/srv/livematch-admin`) |
 
 ## 2. How it fits together
 
@@ -94,7 +95,8 @@ Each repo's `.gitignore` covers `.env` and Firebase key files.
 | API | `npm test`, then copy the changed files to `/opt/live-score-api` on the VPS and run `docker compose up -d --build api`. Migrations run on start. Check `curl localhost:3200/health`. |
 | App (testing) | `npx eas-cli build --profile development --platform android`, then install the APK from the build page |
 | App (Play Store) | `npx eas-cli build --profile production --platform android`, then upload the AAB in Google Play Console |
-| Website | VPS: `/opt/livescore`, `docker compose up -d --build`. Hostinger: redeploy from its panel. |
+| Website | VPS: `/opt/livescore`, `git pull`, then `docker compose --env-file .env.local up -d --build`. Hostinger: redeploy from its panel. |
+| Admin panel | `npm run build`, then copy `dist/` to `/srv/livematch-admin` on the VPS. Caddy serves it and forwards `/v1` to the API. |
 
 ## 8. Open items
 

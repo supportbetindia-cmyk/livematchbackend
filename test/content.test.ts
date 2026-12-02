@@ -57,6 +57,7 @@ test("upload signatures come from the server secret", async () => {
   const sig = (await call("POST", "/v1/admin/uploads/sign", "boss")).json();
   assert.equal(sig.cloudName, "demo");
   assert.equal(sig.folder, "livematch");
+  assert.equal(sig.colors, true);
   assert.match(sig.signature, /^[0-9a-f]{40}$/);
   assert.ok(!JSON.stringify(sig).includes("s".repeat(20)));
 });
@@ -89,10 +90,11 @@ test("articles reject unsafe content", async () => {
 
 test("banners: need two teams or a series, and only show inside their dates", async () => {
   assert.equal((await call("POST", "/v1/admin/banners", "boss", { title: "No target", image: IMG })).json().error.code, "banner_target");
-  assert.equal((await call("POST", "/v1/admin/banners", "boss", { title: "NZ vs IND", image: IMG, teams: ["nz", "ind"] })).statusCode, 200);
+  assert.equal((await call("POST", "/v1/admin/banners", "boss", { title: "NZ vs IND", image: IMG, teams: ["nz", "ind"], color: "#1E3A8A" })).statusCode, 200);
+  assert.equal((await call("POST", "/v1/admin/banners", "boss", { title: "Bad colour", image: IMG, teams: ["nz", "ind"], color: "blue" })).statusCode, 400);
   assert.equal((await call("POST", "/v1/admin/banners", "boss", { title: "Old", image: IMG, seriesId: "1836", showUntil: "2020-01-01T00:00:00Z" })).statusCode, 200);
   const live = (await call("GET", "/v1/banners")).json();
-  assert.deepEqual(live.map((b: { title: string; teams: string[] }) => [b.title, b.teams]), [["NZ vs IND", ["NZ", "IND"]]]);
+  assert.deepEqual(live.map((b: { title: string; teams: string[]; color?: string }) => [b.title, b.teams, b.color]), [["NZ vs IND", ["NZ", "IND"], "#1E3A8A"]]);
 });
 
 test("announcements go to every registered phone in its language", async () => {
