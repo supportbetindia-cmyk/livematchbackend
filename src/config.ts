@@ -1,6 +1,7 @@
 import type { CountryCode } from "libphonenumber-js";
 import type { WhatsAppConfig } from "./auth/senders.ts";
 import type { SocialConfig } from "./auth/social.ts";
+import type { CloudinaryConfig } from "./content/cloudinary.ts";
 
 export type Config = {
   social?: SocialConfig;
@@ -14,6 +15,8 @@ export type Config = {
   defaultCountry: CountryCode;
   otpDelivery: "console";
   internalApiKey?: string;
+  cloudinary?: CloudinaryConfig;
+  siteName?: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -54,8 +57,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       }
     : undefined;
 
+  const cloudName = env.CLOUDINARY_CLOUD_NAME?.trim();
+  const cloudinary = cloudName
+    ? { cloudName, apiKey: required("CLOUDINARY_API_KEY"), apiSecret: required("CLOUDINARY_API_SECRET") }
+    : undefined;
+
   return {
     whatsapp,
+    cloudinary,
+    siteName: env.SITE_NAME?.trim() || undefined,
     social: { googleClientIds: list("GOOGLE_CLIENT_IDS"), appleAudiences: list("APPLE_AUDIENCES"), facebookAppId, facebookAppSecret },
     internalApiKey,
     port: Number(env.PORT ?? 3000),

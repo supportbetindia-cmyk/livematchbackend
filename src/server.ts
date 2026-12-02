@@ -14,7 +14,8 @@ const db = createDb(config.databaseUrl, config.dbPoolMax);
 await migrate(db);
 
 
-const notifier = createNotifier(db, createExpoPush(db, (m) => console.log(m), process.env.EXPO_ACCESS_TOKEN), (m) => console.log(m));
+const push = createExpoPush(db, (m) => console.log(m), process.env.EXPO_ACCESS_TOKEN);
+const notifier = createNotifier(db, push, (m) => console.log(m));
 
 const live = createLiveHub({
   fetchLive: () => fetchLive("worker"),
@@ -24,7 +25,7 @@ const live = createLiveHub({
   log: (msg) => app.log.info(msg),
 });
 
-const app = await buildApp({ config, db, live });
+const app = await buildApp({ config, db, live, push });
 app.addHook("onClose", async () => {
   live.stop();
   await db.end();

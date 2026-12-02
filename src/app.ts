@@ -14,6 +14,8 @@ import type { Db } from "./db.ts";
 import { HttpError } from "./errors.ts";
 import { matchLookup } from "./predictions/lookup.ts";
 import type { LookupMatch } from "./predictions/predictions.ts";
+import { contentRoutes } from "./content/routes.ts";
+import type { SendPush } from "./notify/push.ts";
 import { deviceRoutes } from "./notify/routes.ts";
 import { predictionRoutes } from "./predictions/routes.ts";
 
@@ -25,9 +27,10 @@ type Options = {
   live?: LiveHub;
   verifiers?: Verifiers;
   lookupMatch?: LookupMatch;
+  push?: SendPush;
 };
 
-export async function buildApp({ config, db, send, live, verifiers, lookupMatch, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
+export async function buildApp({ config, db, send, live, verifiers, lookupMatch, push, logger = { redact: ["req.headers.authorization", 'req.headers["x-internal-key"]'] } }: Options) {
  
   const app = Fastify({ logger, trustProxy: true, bodyLimit: 16 * 1024 });
 
@@ -72,6 +75,7 @@ export async function buildApp({ config, db, send, live, verifiers, lookupMatch,
     verifiers: verifiers ?? createVerifiers(config.social ?? {}),
   });
   await app.register(cricketRoutes, { prefix: "/v1", live });
+  await app.register(contentRoutes, { prefix: "/v1", db, jwtSecret: config.jwtSecret, cloudinary: config.cloudinary, push, siteName: config.siteName, defaultCountry: config.defaultCountry });
   await app.register(deviceRoutes, { prefix: "/v1", db, jwtSecret: config.jwtSecret });
   await app.register(predictionRoutes, { prefix: "/v1", db, jwtSecret: config.jwtSecret, lookup: lookupMatch ?? matchLookup });
 

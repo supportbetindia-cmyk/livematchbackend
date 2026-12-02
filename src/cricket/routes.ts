@@ -3,10 +3,7 @@ import { HttpError } from "../errors.ts";
 import type { ServerResponse } from "node:http";
 import * as data from "./data.ts";
 import type { LiveHub, Send } from "./live.ts";
-import { getArticle, getNews } from "./news.ts";
 
-const LANGS = ["en", "hi"];
-const langOf = (query: { lang?: string }) => (query.lang && LANGS.includes(query.lang) ? query.lang : "en");
 const notFound = () => new HttpError(404, "not_found", "Not found.");
 
 type ById = { Params: { id: string } };
@@ -84,12 +81,5 @@ export async function cricketRoutes(app: FastifyInstance, { live }: { live?: Liv
   app.get<ById>("/teams/:id/results", async (req) => data.getRecentMatches(req.params.id));
   app.get<{ Params: { a: string; b: string } }>("/h2h/:a/:b", async (req) => data.getHeadToHead(req.params.a, req.params.b));
 
-  app.get<{ Querystring: { lang?: string } }>("/news", async (req) => getNews(langOf(req.query)));
 
-  app.get<{ Params: { slug: string }; Querystring: { lang?: string } }>("/news/:slug", async (req) => {
-    if (!/^[a-z0-9-]{1,120}$/i.test(req.params.slug)) throw notFound();
-    const article = await getArticle(req.params.slug, langOf(req.query));
-    if (!article) throw notFound();
-    return article;
-  });
 }

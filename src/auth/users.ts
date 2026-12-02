@@ -2,9 +2,9 @@ import { tx, type Db } from "../db.ts";
 import type { Channel } from "./identifiers.ts";
 import type { SocialProfile } from "./social.ts";
 
-export type User = { id: string; email: string | null; phone: string | null; name: string | null; avatarUrl: string | null; createdAt: Date };
+export type User = { id: string; email: string | null; phone: string | null; name: string | null; avatarUrl: string | null; isAdmin: boolean; createdAt: Date };
 
-const COLUMNS = `id, email, phone, name, avatar_url AS "avatarUrl", created_at AS "createdAt"`;
+const COLUMNS = `id, email, phone, name, avatar_url AS "avatarUrl", is_admin AS "isAdmin", created_at AS "createdAt"`;
 
 const UPSERT_PHONE = `INSERT INTO users (phone, phone_verified_at) VALUES ($1, now())
         ON CONFLICT (phone) DO UPDATE SET phone_verified_at = coalesce(users.phone_verified_at, now()), updated_at = now()
