@@ -25,7 +25,11 @@ function checkUnlisted() {
 }
 
 export const getCurrentMatches = () => cached("live", () => p.fetchLive(), LIFE.live);
-export const getMatches = () => cached("matches", () => p.fetchMatches(), LIFE.tenMinutes);
+export async function getMatches() {
+  const [all, live] = await Promise.all([cached("matches", () => p.fetchMatches(), LIFE.tenMinutes), getCurrentMatches().catch(() => [])]);
+  const now = new Map(live.map((m) => [m.id, m]));
+  return all.map((m) => now.get(m.id) ?? m);
+}
 export const getTeams = () => cached("teams", () => p.fetchTeams(), LIFE.days);
 export const getRankings = () => cached("rankings", () => p.fetchRankings(), LIFE.days);
 export const getLeagues = () => cached("leagues", () => p.fetchLeagues(), LIFE.days);
