@@ -20,15 +20,29 @@ const refreshBody = {
 } as const;
 const strict = { rateLimit: { max: 10, timeWindow: "1 minute" } };
 
+async function humanCheck(secret: string, token: string | undefined, ip: string) {
+  if (!token) throw new HttpError(400, "captcha_required", "Please complete the check first.");
+  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    method: "POST",
+    body: new URLSearchParams({ secret, response: token, remoteip: ip }),
+  }).catch(() => null);
+  const data = (await res?.json().catch(() => null)) as { success?: boolean } | null;
+  if (!data?.success) throw new HttpError(400, "captcha_failed", "The check didn't pass. Please try again.");
+}
+
 export async function authRoutes(app: FastifyInstance, { db, config, send, verifiers }: AuthOptions) {
   const key = signingKey(config.jwtSecret);
   const { signedIn } = viewerOf(config.jwtSecret);
   const meta = (req: FastifyRequest) => ({ ip: req.ip, userAgent: req.headers["user-agent"] });
 
-  app.post<{ Body: { channel: Channel; identifier: string } }>(
+  app.post<{ Body: { channel: Channel; identifier: string; captcha?: string } }>(
     "/otp/request",
-    { config: strict, schema: { body: { type: "object", required: ["channel", "identifier"], properties: { channel, identifier } } } },
+    {
+      config: strict,
+      schema: { body: { type: "object", required: ["channel", "identifier"], properties: { channel, identifier, captcha: { type: "string", maxLength: 2048 } } } },
+    },
     async (req, reply) => {
+      if (config.turnstileSecret) await humanCheck(config.turnstileSecret, req.body.captcha, req.ip);
       const id = normalizeIdentifier(req.body.channel, req.body.identifier, config.defaultCountry);
       await requestOtp(db, config.otpSecret, send, req.body.channel, id, req.ip);
       return reply.code(202).send({ sent: true, expiresIn: OTP_TTL_SECONDS, resendIn: RESEND_COOLDOWN_SECONDS });

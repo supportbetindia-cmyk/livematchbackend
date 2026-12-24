@@ -50,3 +50,11 @@ test("our own servers skip the per-IP rate limit only with the exact internal ke
   assert.equal(await limited({ "x-internal-key": "x".repeat(40) }), true);
   await internal.close();
 });
+
+test("the live list comes straight from the 5-second live hub, without asking the provider", async () => {
+  const { setLiveMatches } = await import("../src/cricket/data.ts");
+  setLiveMatches([{ id: "1", name: "A vs B", matchStarted: true, matchEnded: false } as never]);
+  const res = await get("/v1/live");
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json()[0].id, "1");
+});

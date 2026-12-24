@@ -43,8 +43,26 @@ test("low allowance refuses page calls but keeps live scores going", () => {
 test("hourly ceiling per endpoint, independent endpoints, reset next hour", () => {
   const { limits, advance } = setup({ hourlyCeiling: 3 });
   for (let i = 0; i < 3; i++) limits.before("fixtures", "web");
-  assert.throws(() => limits.before("fixtures", "worker"), /hourly ceiling of 3/);
-  limits.before("livescores", "worker");
+  assert.throws(() => limits.before("fixtures", "web"), /hourly ceiling of 3/);
+  limits.before("livescores", "web");
   advance(HOUR);
   limits.before("fixtures", "web");
+});
+
+test("page traffic using up its hourly budget doesn't block live work", () => {
+  const { limits } = setup({ hourlyCeiling: 3 });
+  for (let i = 0; i < 3; i++) limits.before("fixtures", "web");
+  assert.throws(() => limits.before("fixtures", "web"), /hourly ceiling/);
+  for (let i = 0; i < 3; i++) limits.before("fixtures", "worker");
+  assert.throws(() => limits.before("fixtures", "worker"), /hourly ceiling/);
+});
+
+test("a paused endpoint refuses calls until the pause ends; other endpoints carry on", () => {
+  let t = 0;
+  const l = createLimits({ now: () => t });
+  l.pause("fixtures", 300_000);
+  assert.throws(() => l.before("fixtures", "web"), /paused/);
+  l.before("livescores", "worker");
+  t = 300_001;
+  l.before("fixtures", "web");
 });

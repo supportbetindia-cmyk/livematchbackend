@@ -8,6 +8,7 @@ export const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_ATTEMPTS = 5;
 const MAX_SENDS_PER_IDENTIFIER_PER_HOUR = 5;
 const MAX_SENDS_PER_IP_PER_HOUR = 20;
+const MAX_SENDS_PER_DAY = 500;
 
 export type SendOtp = (channel: Channel, to: string, code: string) => Promise<void>;
 
@@ -32,6 +33,10 @@ export async function requestOtp(db: Db, otpSecret: string, send: SendOtp, chann
   }
   if (usage.per_identifier >= MAX_SENDS_PER_IDENTIFIER_PER_HOUR || usage.per_ip >= MAX_SENDS_PER_IP_PER_HOUR) {
     throw new HttpError(429, "otp_rate_limited", "Too many codes requested. Try again later.", 3600);
+  }
+  const { rows: [today] } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM otp_challenges WHERE created_at > now() - interval '1 day'");
+  if (today.n >= MAX_SENDS_PER_DAY) {
+    throw new HttpError(429, "otp_paused", "Login codes are paused for now. Sign in with Google or try again later.", 3600);
   }
 
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");

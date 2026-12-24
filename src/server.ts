@@ -1,6 +1,9 @@
 import { buildApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
+import { useStore } from "./cricket/cache.ts";
 import { createLiveHub } from "./cricket/live.ts";
+import { createStore } from "./cricket/store.ts";
+import { setLiveMatches } from "./cricket/data.ts";
 import { fetchLive } from "./cricket/provider.ts";
 import { createDb } from "./db.ts";
 import { migrate } from "./migrate.ts";
@@ -13,13 +16,23 @@ const config = loadConfig();
 const db = createDb(config.databaseUrl, config.dbPoolMax);
 await migrate(db);
 
+// The cricket cache keeps its last good data in Postgres: restarts and provider outages don't empty the API.
+const store = createStore(db);
+useStore(store);
+const pruneCache = () => store.prune().then((n) => n && console.log(`cricket cache: pruned ${n} old entries`)).catch((e) => console.error("cricket cache: prune failed", e));
+pruneCache();
+setInterval(pruneCache, 24 * 3_600_000).unref();
+
 
 const push = createExpoPush(db, (m) => console.log(m), process.env.EXPO_ACCESS_TOKEN);
 const notifier = createNotifier(db, push, (m) => console.log(m));
 
 const live = createLiveHub({
   fetchLive: () => fetchLive("worker"),
-  onMatches: (matches) => notifier.onLive(matches),
+  onMatches: (matches) => {
+    setLiveMatches(matches);
+    return notifier.onLive(matches);
+  },
   liveSeconds: Math.max(5, Number(process.env.LIVE_POLL_SECONDS) || 5),
   idleSeconds: Math.max(60, Number(process.env.IDLE_POLL_SECONDS) || 120),
   log: (msg) => app.log.info(msg),

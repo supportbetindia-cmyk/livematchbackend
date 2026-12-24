@@ -12,7 +12,9 @@ function validId(id: string) {
 
 const orNull = <T>(promise: Promise<T>) => promise.catch((e) => (e instanceof p.NotFound ? null : Promise.reject(e)));
 
-const UNLISTED_PER_HOUR = 100;
+// Lookups of ids not in our lists (old matches, players, teams) cost a Sportmonks call each when not cached.
+// Crawlers walking old pages used up the hourly fixtures allowance at 2000 (2026-12-21); keep most of it for live and recent matches.
+const UNLISTED_PER_HOUR = 300;
 let unlistedHour = -1;
 let unlistedUsed = 0;
 function checkUnlisted() {
@@ -24,7 +26,31 @@ function checkUnlisted() {
   unlistedUsed++;
 }
 
-export const getCurrentMatches = () => cached("live", () => p.fetchLive(), LIFE.live);
+// The live hub already fetches live matches every 5 s; reuse that instead of a separate, slower cache.
+let hub: { at: number; matches: Match[] } | null = null;
+// Live matches someone opened in the last 2 minutes.
+const watched = new Map<string, number>();
+export function setLiveMatches(matches: Match[]) {
+  const before = hub?.matches;
+  hub = { at: Date.now(), matches };
+  // A new ball in a watched match: fetch its details now, so the app's request (sent when it sees the ball) finds them ready or on the way.
+  for (const [id, at] of watched) {
+    if (Date.now() - at > 120_000) {
+      watched.delete(id);
+      continue;
+    }
+    const was = before?.find((m) => m.id === id);
+    const now = matches.find((m) => m.id === id);
+    if (was && now && JSON.stringify(was.score ?? []) !== JSON.stringify(now.score ?? [])) loadMatchDetail(id).catch(() => {});
+  }
+}
+// True when the 5-second live feed already has a different score than this cached match.
+const newerLiveScore = (id: string, match: Match) => {
+  const live = hub?.matches.find((m) => m.id === id);
+  return !!live && JSON.stringify(live.score ?? []) !== JSON.stringify(match.score ?? []);
+};
+export const getCurrentMatches = () =>
+  hub && Date.now() - hub.at < 30_000 ? Promise.resolve(hub.matches) : cached("live", () => p.fetchLive(), LIFE.live);
 export async function getMatches() {
   const [all, live] = await Promise.all([cached("matches", () => p.fetchMatches(), LIFE.tenMinutes), getCurrentMatches().catch(() => [])]);
   const now = new Map(live.map((m) => [m.id, m]));
@@ -83,17 +109,27 @@ export async function getSeriesList() {
 
 export async function getMatchDetail(id: string) {
   const key = validId(id);
-  const detail = await cached(
+  watched.set(key, Date.now());
+  const detail = await loadMatchDetail(key);
+  if (!detail) throw notFound();
+  return detail;
+}
+
+// Started 3+ days ago and finished: late corrections are done, so the scorecard is final.
+const endedDaysAgo = (date: string) => Date.now() - Date.parse(date) > 3 * 86_400_000;
+
+function loadMatchDetail(key: string) {
+  return cached(
     `match:${key}`,
     async () => {
       const listed = (await Promise.all([getMatches(), getCurrentMatches()].map((l) => l.catch(() => [])))).flat();
       if (!listed.some((m) => m.id === key)) checkUnlisted();
-      return orNull(p.fetchMatchDetail(key));
+      const live = hub?.matches.some((m) => m.id === key && m.matchStarted && !m.matchEnded);
+      return orNull(p.fetchMatchDetail(key, live ? "worker" : "web")); // live matches use the live budget
     },
-    (d) => (!d || d.match.matchEnded ? LIFE.days : d.match.matchStarted ? LIFE.liveMatch : LIFE.tenMinutes),
+    (d) => (!d ? LIFE.days : d.match.matchEnded ? (endedDaysAgo(d.match.date) ? LIFE.final : LIFE.days) : d.match.matchStarted ? LIFE.liveMatch : LIFE.tenMinutes),
+    (d) => !!d && newerLiveScore(key, d.match),
   );
-  if (!detail) throw notFound();
-  return detail;
 }
 
 export async function getSeries(id: string) {

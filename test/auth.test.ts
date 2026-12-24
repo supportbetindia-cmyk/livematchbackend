@@ -140,3 +140,13 @@ test("deleting the account signs out everywhere and removes the user", async () 
   assert.equal(codes.rows[0].n, 0);
   assert.equal((await app.inject({ method: "DELETE", url: "/v1/auth/me", remoteAddress: "10.0.0.7" })).statusCode, 401);
 });
+
+test("with Turnstile on, a code request without the check is refused before anything is sent", async () => {
+  const guarded = await buildApp({ config: { ...config, turnstileSecret: "test-secret" }, db, logger: false, send: async (channel, to, code) => void sent.push({ channel, to, code }) });
+  const before = sent.length;
+  const res = await guarded.inject({ method: "POST", url: "/v1/auth/otp/request", payload: { channel: "whatsapp", identifier: "+919000000001" }, remoteAddress: "10.0.9.9" });
+  await guarded.close();
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.json().error.code, "captcha_required");
+  assert.equal(sent.length, before);
+});

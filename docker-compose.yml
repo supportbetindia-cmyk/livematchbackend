@@ -1,6 +1,4 @@
-# Central API + its Postgres. Postgres has no published port at all; the API is reachable only from
-# this machine (127.0.0.1), where Caddy proxies api.livematch.co to it.
-# Deploy: docker compose up -d --build   (reads secrets from .env — see .env.example)
+
 services:
   db:
     image: postgres:18-alpine

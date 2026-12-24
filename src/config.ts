@@ -17,6 +17,7 @@ export type Config = {
   internalApiKey?: string;
   cloudinary?: CloudinaryConfig;
   siteName?: string;
+  turnstileSecret?: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -66,6 +67,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     whatsapp,
     cloudinary,
     siteName: env.SITE_NAME?.trim() || undefined,
+    turnstileSecret: env.TURNSTILE_SECRET?.trim() || undefined,
     social: { googleClientIds: list("GOOGLE_CLIENT_IDS"), appleAudiences: list("APPLE_AUDIENCES"), facebookAppId, facebookAppSecret },
     internalApiKey,
     port: Number(env.PORT ?? 3000),
