@@ -18,6 +18,7 @@ export type Config = {
   cloudinary?: CloudinaryConfig;
   siteName?: string;
   turnstileSecret?: string;
+  currentsApiKey?: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -68,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cloudinary,
     siteName: env.SITE_NAME?.trim() || undefined,
     turnstileSecret: env.TURNSTILE_SECRET?.trim() || undefined,
+    currentsApiKey: env.CURRENTS_API_KEY?.trim() || undefined,
     social: { googleClientIds: list("GOOGLE_CLIENT_IDS"), appleAudiences: list("APPLE_AUDIENCES"), facebookAppId, facebookAppSecret },
     internalApiKey,
     port: Number(env.PORT ?? 3000),

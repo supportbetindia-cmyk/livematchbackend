@@ -10,6 +10,7 @@ npm install
 cp .env.example .env    # fill in the secrets; uncomment the local DATABASE_URL and DB_POOL_MAX=1
 npm run db:dev          # throwaway local Postgres on :5432 (PGlite, data in .pgdata/)
 npm run dev             # API on http://localhost:3000; sign-in codes are printed to the console
+npm run worker          # background jobs (news); needs CURRENTS_API_KEY
 npm test                # all tests: in-memory Postgres, fake providers, no internet needed
 npm run typecheck
 ```
@@ -29,6 +30,8 @@ Node runs the `.ts` files directly (type stripping), so there is no build step.
 | `src/cricket/` | Everything about match data (see "Cricket data" below) |
 | `src/predictions/` | The prediction game: picks, settling, badges, leaderboards |
 | `src/notify/` | Push notifications: device registration, sending, deciding what to send |
+| `src/news/` | Cricket headlines from Currents API: fetching, and the `news_items` table |
+| `src/background-job-server/` | A separate process (its own container) that runs queued and scheduled jobs with pg-boss, which keeps its queue in Postgres. Today: news every 15 minutes. |
 | `src/content/` | Our own content: articles, home banners, announcements, admins, Cloudinary upload signing |
 | `migrations/` | Database tables, one numbered SQL file per change. Never edit an applied one's meaning; add a new file. |
 | `test/` | One file per area, plus `setup.ts` (shared test config and in-memory Postgres) |
@@ -68,7 +71,7 @@ budget, `provider.ts` calls Sportmonks and converts the result, and it's cached 
 - `cloudinary.ts`: signs uploads, so the admin app sends images straight to Cloudinary without ever seeing the
   secret.
 - `routes.ts`:
-  - **Public:** `/v1/news` (our published articles plus RSS), `/v1/news/:slug`, `/v1/banners` (only those inside
+  - **Public:** `/v1/news` (our published articles, RSS and Currents headlines; items with `via: "currents"` need a "Powered by Currents News API" credit), `/v1/news/:slug`, `/v1/banners` (only those inside
     their show-from/until dates).
   - **Admin only:** everything under `/v1/admin/*`. A signed-in user with `users.is_admin`; anyone else gets 403.
 - **Safety:** article bodies are rich text blocks checked against a strict schema. Only paragraphs, headings,
@@ -123,6 +126,7 @@ All errors are `{ error: { code, message } }`. A data-provider problem is `503 d
 | `004_predictions` | `predictions` |
 | `005_push` | `push_devices`, `push_events` |
 | `006_content` | `users.is_admin`, `articles`, `banners`, `announcements` |
+| `009_news` | `news_items` |
 
 Deleting a user removes their sessions, social links and predictions. Their phones stay registered for team alerts
 but are no longer linked to the account.
@@ -132,7 +136,7 @@ but are no longer linked to the account.
 ```sh
 npm test                                   # must pass
 # copy changed files to the server, then on the server:
-docker compose up -d --build api           # migrations run on start
+docker compose up -d --build api worker    # migrations run on start
 curl -s localhost:3200/health              # { ok: true }
 docker compose logs api --since 5m         # check for errors
 ```

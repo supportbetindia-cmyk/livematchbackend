@@ -5,14 +5,14 @@ import type { CountryCode } from "libphonenumber-js";
 import { getRss } from "../cricket/news.ts";
 import type { Db } from "../db.ts";
 import { HttpError } from "../errors.ts";
+import { latestNews } from "../news/store.ts";
 import type { SendPush } from "../notify/push.ts";
 import { type CloudinaryConfig, signUpload } from "./cloudinary.ts";
 import * as store from "./store.ts";
 
 export type ContentOptions = { db: Db; jwtSecret: string; cloudinary?: CloudinaryConfig; push?: SendPush; siteName?: string; defaultCountry: CountryCode };
 
-const LANGS = ["en", "hi"];
-const langOf = (q: { lang?: string }) => (q.lang && LANGS.includes(q.lang) ? q.lang : "en");
+const langOf = (q: { lang?: string }) => (q.lang === "hi" ? "hi" : "en");
 
 const cloudinaryUrl = { type: "string", pattern: "^https://res\\.cloudinary\\.com/", maxLength: 2000 } as const;
 const text = (max: number) => ({ type: "string", maxLength: max }) as const;
@@ -83,9 +83,15 @@ export async function contentRoutes(app: FastifyInstance, o: ContentOptions) {
 
   app.get<{ Querystring: { lang?: string } }>("/news", async (req) => {
     const lang = langOf(req.query);
-    const [ours, rss] = await Promise.all([store.publishedArticles(db, lang).catch(() => []), getRss()]);
+    const [ours, saved, rss] = await Promise.all([store.publishedArticles(db, lang).catch(() => []), latestNews(db, lang).catch(() => []), getRss()]);
     const mine = ours.map((a) => ({ title: a.title, link: `/${lang}/news/${a.slug}`, date: a.publishedAt, excerpt: a.excerpt, image: a.image, source: o.siteName || "LiveMatch", author: a.author, ours: true }));
-    return [...mine, ...rss].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    // The same story can come from a feed and from Currents, under different links: keep the first.
+    const stories = new Map<string, (typeof mine)[number] | (typeof saved)[number] | (typeof rss)[number]>();
+    for (const n of [...mine, ...rss, ...saved]) {
+      const title = n.title.toLowerCase().trim();
+      if (!stories.has(title)) stories.set(title, n);
+    }
+    return [...stories.values()].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   });
 
   app.get<{ Params: { slug: string }; Querystring: { lang?: string } }>("/news/:slug", async (req) => {
