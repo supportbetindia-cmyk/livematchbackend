@@ -27,7 +27,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function attempt(path: string, params: Record<string, string>, source: RequestSource): Promise<SmResponse> {
   const token = process.env.SPORTMONKS_API_TOKEN;
-  if (!token) throw new SportmonksError("auth", "SPORTMONKS_API_TOKEN is not set (see .env.example)");
+  if (!token) throw new SportmonksError("auth", "SPORTMONKS_API_TOKEN is not set (see README.md)");
   limits.before(path.split("/")[0], source);
 
   let res: Response;

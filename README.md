@@ -7,7 +7,8 @@ service with Postgres. **New here? Read [ONBOARDING.md](ONBOARDING.md) first.**
 
 ```sh
 npm install
-cp .env.example .env    # fill in the secrets; uncomment the local DATABASE_URL and DB_POOL_MAX=1
+# create .env (never commit it). Required: JWT_SECRET, OTP_SECRET, CORS_ORIGINS, SPORTMONKS_API_TOKEN, DATABASE_URL.
+# News needs CURRENTS_API_KEY. Locally use DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres and DB_POOL_MAX=1
 npm run db:dev          # throwaway local Postgres on :5432 (PGlite, data in .pgdata/)
 npm run dev             # API on http://localhost:3000; sign-in codes are printed to the console
 npm run worker          # background jobs (news); needs CURRENTS_API_KEY
@@ -57,7 +58,6 @@ Node runs the `.ts` files directly (type stripping), so there is no build step.
 | `limits.ts` | The budget guard: follows Sportmonks' rate-limit headers, pauses on 429, caps each endpoint at 1,800 calls an hour |
 | `cache.ts` | An in-memory cache that serves stale data while refreshing in the background. Lifetimes are in `LIFE`: live match 20 s, fixtures 10 min, players days. |
 | `data.ts` | What routes call: provider + cache, with the right lifetime for each kind of data |
-| `news.ts` | The ESPNcricinfo and BBC RSS feeds |
 | `live.ts` | The live poller: every 5 s while a match is live. Streams changes over SSE and passes every poll to the notifier. |
 | `routes.ts` | The public `/v1/*` data endpoints |
 
@@ -71,7 +71,7 @@ budget, `provider.ts` calls Sportmonks and converts the result, and it's cached 
 - `cloudinary.ts`: signs uploads, so the admin app sends images straight to Cloudinary without ever seeing the
   secret.
 - `routes.ts`:
-  - **Public:** `/v1/news` (our published articles, RSS and Currents headlines; items with `via: "currents"` need a "Powered by Currents News API" credit), `/v1/news/:slug`, `/v1/banners` (only those inside
+  - **Public:** `/v1/news` (our published articles and Currents headlines; items with `via: "currents"` need a "Powered by Currents News API" credit), `/v1/news/:slug`, `/v1/banners` (only those inside
     their show-from/until dates).
   - **Admin only:** everything under `/v1/admin/*`. A signed-in user with `users.is_admin`; anyone else gets 403.
 - **Safety:** article bodies are rich text blocks checked against a strict schema. Only paragraphs, headings,
@@ -142,4 +142,4 @@ docker compose logs api --since 5m         # check for errors
 ```
 
 Caddy proxies `api.livematch.co` to `127.0.0.1:3200`. Postgres has no public port. Secrets are in the server's
-`.env` (chmod 600); `.env.example` lists every setting.
+`.env` (chmod 600); `src/config.ts` reads most of the settings.

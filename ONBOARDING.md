@@ -19,7 +19,7 @@ Phone app ─┐
 Websites ──┼──HTTPS──► Caddy (VPS) ──► API container :3200 ──► Postgres container
            │                              │
            │                              ├─► Sportmonks          cricket data (paid, rate-limited)
-           │                              ├─► ESPNcricinfo / BBC  news feeds
+           │                              ├─► Currents API         news (background-job-server)
            │                              ├─► Cloudinary          images uploaded in the admin panel
            │                              ├─► CPXBOAT             WhatsApp sign-in codes
            │                              ├─► Google/Apple/FB     verify social sign-in

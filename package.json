@@ -22,8 +22,7 @@
     "jose": "^6.2.18",
     "libphonenumber-js": "^1.13.17",
     "pg": "^8.23.1",
-    "pg-boss": "^12.43.0",
-    "rss-parser": "^3.13.0"
+    "pg-boss": "^12.43.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",

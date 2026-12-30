@@ -2,7 +2,6 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { normalizeIdentifier } from "../auth/identifiers.ts";
 import { viewerOf } from "../auth/viewer.ts";
 import type { CountryCode } from "libphonenumber-js";
-import { getRss } from "../cricket/news.ts";
 import type { Db } from "../db.ts";
 import { HttpError } from "../errors.ts";
 import { latestNews } from "../news/store.ts";
@@ -83,11 +82,11 @@ export async function contentRoutes(app: FastifyInstance, o: ContentOptions) {
 
   app.get<{ Querystring: { lang?: string } }>("/news", async (req) => {
     const lang = langOf(req.query);
-    const [ours, saved, rss] = await Promise.all([store.publishedArticles(db, lang).catch(() => []), latestNews(db, lang).catch(() => []), getRss()]);
+    const [ours, saved] = await Promise.all([store.publishedArticles(db, lang).catch(() => []), latestNews(db, lang).catch(() => [])]);
     const mine = ours.map((a) => ({ title: a.title, link: `/${lang}/news/${a.slug}`, date: a.publishedAt, excerpt: a.excerpt, image: a.image, source: o.siteName || "LiveMatch", author: a.author, ours: true }));
-    // The same story can come from a feed and from Currents, under different links: keep the first.
-    const stories = new Map<string, (typeof mine)[number] | (typeof saved)[number] | (typeof rss)[number]>();
-    for (const n of [...mine, ...rss, ...saved]) {
+    // Several publishers can run the same agency story: keep one per title, ours first.
+    const stories = new Map<string, (typeof mine)[number] | (typeof saved)[number]>();
+    for (const n of [...mine, ...saved]) {
       const title = n.title.toLowerCase().trim();
       if (!stories.has(title)) stories.set(title, n);
     }

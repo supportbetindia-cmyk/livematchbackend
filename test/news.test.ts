@@ -52,7 +52,9 @@ test("the job saves only new stories, drops old ones, and one language failing d
 });
 
 test("/v1/news mixes in saved stories by language, once each, marked for the credit", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => new Response(`<rss version="2.0"><channel><title>x</title><item><title>STORY 1</title><link>https://feed.example/1</link></item></channel></rss>`));
+  // The same story from another publisher, and no provider call while answering users.
+  await fetchNewsJob(db, "k", () => {}, reply([item("copy", { title: "STORY 1" })], []).impl);
+  const outside = t.mock.method(globalThis, "fetch", async () => assert.fail("no outside request expected"));
   const app = await buildApp({ config: testConfig(PORT), db, logger: false, lookupMatch: async () => null });
   t.after(() => app.close());
   const en = (await app.inject("/v1/news?lang=en")).json() as { title: string; via?: string; author?: string; source: string }[];
@@ -63,4 +65,5 @@ test("/v1/news mixes in saved stories by language, once each, marked for the cre
   assert.ok(!en.some((n) => n.title === "Story 3"));
   const hi = (await app.inject("/v1/news?lang=hi")).json() as { title: string }[];
   assert.ok(hi.some((n) => n.title === "Story 3"));
+  assert.equal(outside.mock.callCount(), 0);
 });
